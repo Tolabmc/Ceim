@@ -38,3 +38,39 @@ play against, and a decision tree a person can read and learn strategy from.
 
 **Decisions:** Project domain fixed as 25 / 45. Rust for the engine, since we expect to need
 hundreds of millions of simulated hands.
+
+---
+
+## Entry 2: Literature review on imperfect-information card games
+**19–22 November 2026**
+
+Before writing any code we surveyed how others have built players for trick-taking and
+imperfect-information games, so we could place our approach among them. 45 has four players,
+hidden hands, no partnerships, and is not zero-sum between two sides. Many of the strongest
+methods are built for two-player zero-sum games and do not transfer cleanly.
+
+We chose a **card-scoring GP tree**: at each decision the tree is evaluated once per legal card,
+using features of that card and the game state, and the player plays the highest-scoring card.
+This keeps the evolved strategy small and readable, which serves our second goal directly.
+
+**Papers read**
+- *Selected (as a reference player, not as our method):* Ginsberg (2001), "GIB: Imperfect
+  Information in a Computationally Challenging Game", *JAIR* 14. Perfect-information Monte Carlo
+  (PIMC) sampling for Bridge.
+- *Selected (as a reference player):* Long, Sturtevant, Buro & Furtak (2010), "Understanding the
+  Success of Perfect Information Monte Carlo Sampling in Game Tree Search", *AAAI 2010*. Explains
+  when PIMC works well, which supported using it as a strong benchmark for trick-taking games.
+- *Ruled out:* Cowling, Powley & Whitehouse (2012), "Information Set Monte Carlo Tree Search",
+  *IEEE TCIAIG* 4(2). Strong, but the result is a search procedure rather than an evolved,
+  readable policy.
+- *Ruled out:* Zinkevich, Johanson, Bowling & Piccione (2007), "Regret Minimization in Games with
+  Incomplete Information", *NeurIPS 2007* (CFR). Its guarantees are for two-player zero-sum games,
+  and it is not evolutionary.
+- *Ruled out:* Brown & Sandholm (2019), "Superhuman AI for Multiplayer Poker", *Science* 365.
+  Shows multiplayer imperfect-information play is possible, but needs compute far beyond ours.
+- *Ruled out:* Stanley & Miikkulainen (2002), "Evolving Neural Networks through Augmenting
+  Topologies", *Evolutionary Computation* 10(2) (NEAT). An evolved network would not give a
+  human-readable strategy.
+
+**Decisions:** Tree GP over a fixed feature set. Search-based players are kept only as
+benchmarks.
