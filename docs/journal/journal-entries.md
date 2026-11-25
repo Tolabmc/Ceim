@@ -74,3 +74,30 @@ This keeps the evolved strategy small and readable, which serves our second goal
 
 **Decisions:** Tree GP over a fixed feature set. Search-based players are kept only as
 benchmarks.
+
+---
+
+## Entry 3: Ruleset, game engine and baseline players
+**21–23 November 2026**
+
+We wrote down the exact ruleset our engine implements (`docs/ruleset.md`), using pagat.com as the
+reference and noting each place where we differ: the A♥ is always a trump, robbing the turn-up,
+reneging rules for top trumps, and 5 points per trick plus a 5-point bonus for the trick holding
+the best trump, so each hand distributes 30 points. The engine always treats seat 3 as dealer.
+Experiments rotate agents through all seats to remove positional bias.
+
+We then built the engine in Rust with bitboard card sets, and four hand-written baseline players:
+
+- **random**: plays any legal card.
+- **greedy**: wins as cheaply as possible, otherwise dumps its lowest card.
+- **expert**: a simple card-counting heuristic (plays a trump no unseen trump can beat, otherwise
+  keeps trumps).
+- **highest**: always plays its strongest card. Used only as a held-out test opponent.
+
+Evaluation uses **duplicate deals**: the evolved player plays each deal from every seat against
+the same opponents, which removes a large share of the luck of the deal from comparisons. The
+training table is a mix of greedy, expert and random opponents. Baseline levels on the training
+mix were random 6.49, greedy 7.55 and expert 7.86 points per hand.
+
+**Decisions:** Duplicate evaluation everywhere. Held-out test tables (three copies of each
+baseline plus the training mix) never used during evolution.
