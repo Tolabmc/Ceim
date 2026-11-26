@@ -101,3 +101,50 @@ mix were random 6.49, greedy 7.55 and expert 7.86 points per hand.
 
 **Decisions:** Duplicate evaluation everywhere. Held-out test tables (three copies of each
 baseline plus the training mix) never used during evolution.
+
+---
+
+## Entry 4: Designing the structure of the experiments
+**22–24 November 2026**
+
+Our research question is how the **selection method** affects evolved card players: in
+particular, whether lexicase-family selection beats tournament selection when each training case
+is a noisy card game rather than a clean input/output pair. We designed a structured set of arms:
+
+- **Case definitions (A):** A1 atomic (one hand per case), A2 duplicate (one deal from all four
+  seats), A3 cluster (hands bucketed by seat, trump count and whether a top-three trump is held),
+  A4 split (each trick of a hand is its own case).
+- **Selection methods (B):** B1 tournament (size 7), B2 down-sampled tournament (10%), B3
+  lexicase, B4 ε-lexicase (automatic ε by median absolute deviation), B5 down-sampled lexicase (5%
+  and 10%), B6 informed down-sampled lexicase (10%).
+- **Noise group:** deterministic versus stochastic opponents for B1, B3 and B5.
+
+Every arm runs on a **fixed budget of simulated hands**, not generations. Down-sampled methods
+evaluate fewer cases per generation and therefore get more generations, which matches how they are
+compared in the literature. We generated three configs from one script: *smoke* (1 seed), *light*
+(5 seeds, population 200, 30M hands) and *full* (30 seeds, population 500, 300M hands). The
+statistics plan was Kruskal-Wallis across arms, pairwise Mann-Whitney U with Holm correction, and
+the Vargha-Delaney A12 effect size.
+
+**Papers read**
+- *Selected:* Spector (2012), "Assessment of Problem Modality by Differential Performance of
+  Lexicase Selection in Genetic Programming: A Preliminary Report", *GECCO Companion*.
+- *Selected:* Helmuth, Spector & Matheson (2015), "Solving Uncompromising Problems with Lexicase
+  Selection", *IEEE Transactions on Evolutionary Computation* 19(5).
+- *Selected:* La Cava, Spector & Danai (2016), "Epsilon-Lexicase Selection for Regression",
+  *GECCO 2016*. Basis for B4 and its automatic ε.
+- *Selected:* Hernandez, Lalejini, Dolson & Ofria (2019), "Random Subsampling Improves
+  Performance in Lexicase Selection", *GECCO Companion*. Basis for B5.
+- *Selected:* Helmuth & Spector (2021), "Problem-Solving Benefits of Down-Sampled Lexicase
+  Selection", *Artificial Life* 27(3–4). Motivated the fixed-evaluation-budget comparison.
+- *Selected:* Boldi et al. (2024), "Informed Down-Sampled Lexicase Selection: Identifying
+  Productive Training Cases for Efficient Problem Solving", *Evolutionary Computation* 32(4).
+  Basis for B6 (farthest-first case selection).
+- *Selected:* Vargha & Delaney (2000), "A Critique and Improvement of the CL Common Language
+  Effect Size Statistics of McGraw and Wong", *JEBS* 25(2). A12 effect size.
+- *Selected:* Arcuri & Briand (2011), "A Practical Guide for Using Statistical Tests to Assess
+  Randomized Algorithms in Software Engineering", *ICSE 2011*. Number of seeds, nonparametric
+  tests, effect sizes.
+- *Ruled out:* Lehman & Stanley (2011), "Abandoning Objectives: Evolution Through the Search for
+  Novelty Alone", *Evolutionary Computation* 19(2). We have a clear objective, and adding
+  novelty search would muddy the selection comparison.
