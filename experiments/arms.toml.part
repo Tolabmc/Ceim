@@ -1,0 +1,99 @@
+# --- Selection comparison on duplicate cases (A2) ---
+[[arm]]
+name = "A2-B1-tournament"
+groups = ["selection", "noise"]
+case = "duplicate"
+selection = "tournament"
+
+[[arm]]
+name = "A2-B2-ds-tournament-10"
+groups = ["selection"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+
+[[arm]]
+name = "A2-B3-lexicase"
+groups = ["selection", "noise"]
+case = "duplicate"
+selection = "lexicase"
+
+[[arm]]
+name = "A2-B4-eps-lexicase"
+groups = ["selection"]
+case = "duplicate"
+selection = "eps_lexicase"
+
+[[arm]]
+name = "A2-B5-ds-lexicase-05"
+groups = ["selection"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.05
+
+[[arm]]
+name = "A2-B5-ds-lexicase-10"
+groups = ["selection", "cases", "noise"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+
+[[arm]]
+name = "A2-B6-ids-lexicase-10"
+groups = ["selection"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "informed"
+rate = 0.1
+
+# --- Case definitions under down-sampled lexicase ---
+[[arm]]
+name = "A1-B5-ds-lexicase-10"
+groups = ["cases"]
+case = "atomic"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+
+[[arm]]
+name = "A3-B5-ds-lexicase-10"
+groups = ["cases"]
+case = "cluster"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+
+[[arm]]
+name = "A4-B5-ds-lexicase-10"
+groups = ["cases"]
+case = "split"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+
+# --- Deterministic vs stochastic opponents ---
+[[arm]]
+name = "A2-B1-tournament-noisy"
+groups = ["noise"]
+case = "duplicate"
+selection = "tournament"
+stochastic = true
+
+[[arm]]
+name = "A2-B3-lexicase-noisy"
+groups = ["noise"]
+case = "duplicate"
+selection = "lexicase"
+stochastic = true
+
+[[arm]]
+name = "A2-B5-ds-lexicase-10-noisy"
+groups = ["noise"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+stochastic = true
