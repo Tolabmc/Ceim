@@ -1,0 +1,97 @@
+use crate::agents::OppKind;
+use crate::engine::Rules;
+use crate::gp::Limits;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaseKind {
+    /// A1: one deal in one seat.
+    Atomic,
+    /// A2: one deal rotated through all four seats.
+    Duplicate,
+    /// A3: deals grouped by features of the agent's hand and seat.
+    Cluster,
+    /// A4: the points from one trick of one deal in one seat.
+    Split,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelKind {
+    Tournament,
+    Lexicase,
+    EpsLexicase,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DsKind {
+    #[default]
+    None,
+    Random,
+    Informed,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Params {
+    pub pop_size: usize,
+    /// Number of training deals.
+    pub pool_size: usize,
+    /// Evaluation budget in hands simulated.
+    pub budget_hands: u64,
+    pub tournament_size: usize,
+    pub p_crossover: f64,
+    pub elitism: usize,
+    pub limits: Limits,
+    pub init_min_depth: usize,
+    pub init_max_depth: usize,
+    /// Training opponents, seated clockwise after the agent.
+    pub opponents: [OppKind; 3],
+    /// Replace the training pool every N generations (0 = fixed pool).
+    #[serde(default)]
+    pub pool_refresh: usize,
+    /// Fraction of the population evaluated on every case to build informed down-sampling distances.
+    pub informed_rho: f64,
+    /// Generations between informed distance updates.
+    pub informed_interval: usize,
+    pub validation_deals: usize,
+    /// Number of evenly spaced (in hands used) validation snapshots per run.
+    pub validation_points: usize,
+    pub heldout_deals: usize,
+    #[serde(default)]
+    pub rules: Rules,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Arm {
+    pub name: String,
+    /// Comparison groups this arm belongs to, for the statistics.
+    pub groups: Vec<String>,
+    pub case: CaseKind,
+    pub selection: SelKind,
+    #[serde(default)]
+    pub downsample: DsKind,
+    /// Down-sampling rate (fraction of cases used per generation).
+    #[serde(default = "one")]
+    pub rate: f64,
+    /// Random opponents draw fresh randomness on every evaluation, making cases noisy.
+    #[serde(default)]
+    pub stochastic: bool,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Experiment {
+    pub name: String,
+    pub seeds: u64,
+    pub params: Params,
+    #[serde(rename = "arm")]
+    pub arms: Vec<Arm>,
+}

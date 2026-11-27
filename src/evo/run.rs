@@ -1,0 +1,247 @@
+use super::cases::{HandId, Outcome, Pool, deals_from};
+use super::config::{Arm, DsKind, Params, SelKind};
+use super::downsample::{Informed, random_subset};
+use super::selection::{lexicase, mad_epsilon, tournament};
+use crate::engine::{Deal, Policy, mix};
+use crate::eval::{Score, duplicate_eval, make_opponents, play_seated};
+use crate::gp::variation::{crossover, init_population, mutate};
+use crate::gp::{GpAgent, Tree};
+use rand::seq::index::sample;
+use rand::{Rng, SeedableRng};
+use rand_chacha::ChaCha8Rng;
+use rayon::prelude::*;
+use std::collections::{HashMap, HashSet};
+
+const TRAIN_TAG: u64 = 0x7124;
+const INIT_TAG: u64 = 0x1417;
+const EVO_TAG: u64 = 0xE70;
+
+pub struct GenRow {
+    pub generation: usize,
+    pub hands_used: u64,
+    pub n_active: usize,
+    pub best_mean: f32,
+    pub pop_mean: f32,
+    pub distinct_vectors: usize,
+    pub specialists: usize,
+    pub unique_parents: usize,
+    pub mean_size: f32,
+    pub sigma_f: f32,
+    pub sigma_n: f32,
+    pub validation: Option<Score>,
+}
+
+pub struct RunResult {
+    pub rows: Vec<GenRow>,
+    pub champion: Tree,
+    pub hands_used: u64,
+    pub generations: usize,
+}
+
+struct Evaluator<'a> {
+    params: &'a Params,
+    pool: Pool,
+    stochastic: bool,
+    /// Outcomes per tree hash, indexed by hand id. Only valid while cases are deterministic.
+    cache: HashMap<u64, Vec<Option<Outcome>>>,
+}
+
+impl Evaluator<'_> {
+    /// Scores every individual on `cases`; returns the matrix and the number of hands simulated.
+    fn evaluate(&mut self, pop: &[Tree], cases: &[usize], rng: &mut impl Rng) -> (Vec<Vec<f32>>, u64) {
+        let hands = self.pool.hands_for(cases);
+        let n_hands = self.pool.n_hands();
+        let hashes: Vec<u64> = pop.iter().map(Tree::hash64).collect();
+        let mut uniques: Vec<(u64, &Tree, Vec<Option<Outcome>>, u64)> = Vec::new();
+        let mut seen = HashSet::new();
+        for (t, &h) in pop.iter().zip(&hashes) {
+            if seen.insert(h) {
+                let cached = if self.stochastic { None } else { self.cache.remove(&h) };
+                uniques.push((h, t, cached.unwrap_or_else(|| vec![None; n_hands]), rng.r#gen()));
+            }
+        }
+        let (params, pool) = (self.params, &self.pool);
+        let played: u64 = uniques
+            .par_iter_mut()
+            .map(|(_, tree, outcomes, salt)| {
+                let mut n = 0;
+                for &h in &hands {
+                    if outcomes[h as usize].is_none() {
+                        outcomes[h as usize] = Some(play_outcome(params, pool, tree, h, *salt));
+                        n += 1;
+                    }
+                }
+                n
+            })
+            .sum();
+        let index: HashMap<u64, usize> = uniques.iter().enumerate().map(|(i, u)| (u.0, i)).collect();
+        let matrix = hashes
+            .iter()
+            .map(|h| {
+                let outcomes = &uniques[index[h]].2;
+                cases.iter().map(|&c| self.pool.cases[c].value(|id| outcomes[id as usize].unwrap())).collect()
+            })
+            .collect();
+        if !self.stochastic {
+            self.cache = uniques.into_iter().map(|(h, _, o, _)| (h, o)).collect();
+        }
+        (matrix, played)
+    }
+}
+
+fn play_outcome(params: &Params, pool: &Pool, tree: &Tree, hand: HandId, salt: u64) -> Outcome {
+    let deal = &pool.deals[(hand / 4) as usize];
+    let seat = (hand % 4) as usize;
+    let mut agent = GpAgent { tree };
+    let mut opps = make_opponents(&params.opponents, salt);
+    let r = play_seated(deal, &params.rules, seat, &mut agent as &mut dyn Policy, &mut opps);
+    let mut tricks = [0u8; 5];
+    for (k, t) in tricks.iter_mut().enumerate() {
+        *t = r.trick_points(seat as u8, k);
+    }
+    Outcome { points: r.points[seat], tricks }
+}
+
+fn mean(v: &[f32]) -> f32 {
+    v.iter().sum::<f32>() / v.len() as f32
+}
+
+fn std(v: &[f32]) -> f32 {
+    let m = mean(v);
+    (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len() as f32).sqrt()
+}
+
+/// Individuals uniquely best on at least one case while below the median mean.
+fn count_specialists(m: &[Vec<f32>], means: &[f32]) -> usize {
+    let mut sorted = means.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let median = sorted[sorted.len() / 2];
+    let mut special = vec![false; m.len()];
+    for c in 0..m[0].len() {
+        let best = m.iter().map(|r| r[c]).fold(f32::NEG_INFINITY, f32::max);
+        let holders: Vec<usize> = (0..m.len()).filter(|&i| m[i][c] == best).collect();
+        if holders.len() == 1 && means[holders[0]] < median {
+            special[holders[0]] = true;
+        }
+    }
+    special.iter().filter(|&&s| s).count()
+}
+
+fn distinct_vectors(m: &[Vec<f32>]) -> usize {
+    m.iter().map(|r| r.iter().map(|x| x.to_bits()).collect::<Vec<_>>()).collect::<HashSet<_>>().len()
+}
+
+pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunResult {
+    // Initial population and training pool depend only on the seed, so arms share them.
+    let mut init_rng = ChaCha8Rng::seed_from_u64(mix(seed, INIT_TAG));
+    let mut rng = ChaCha8Rng::seed_from_u64(mix(mix(seed, EVO_TAG), arm.name.bytes().fold(0, |a, b| mix(a, b as u64))));
+    let mut pop = init_population(&mut init_rng, params.pop_size, params.init_min_depth, params.init_max_depth, params.limits);
+    let mut ev = Evaluator {
+        params,
+        pool: Pool::new(arm.case, deals_from(mix(seed, TRAIN_TAG), params.pool_size)),
+        stochastic: arm.stochastic,
+        cache: HashMap::new(),
+    };
+    let mut informed = Informed::new(ev.pool.cases.len());
+    let validation_step = params.budget_hands / params.validation_points.max(1) as u64;
+    let mut next_validation = 0u64;
+    let mut hands_used = 0u64;
+    let mut rows = Vec::new();
+    let mut generation = 0;
+
+    loop {
+        if params.pool_refresh > 0 && generation > 0 && generation % params.pool_refresh == 0 {
+            ev.pool = Pool::new(arm.case, deals_from(mix(mix(seed, TRAIN_TAG), generation as u64), params.pool_size));
+            ev.cache.clear();
+            informed = Informed::new(ev.pool.cases.len());
+        }
+        let n_cases = ev.pool.cases.len();
+
+        if arm.downsample == DsKind::Informed && (generation % params.informed_interval == 0 || !informed.is_ready()) {
+            let k = ((params.pop_size as f64 * params.informed_rho).ceil() as usize).clamp(2, pop.len());
+            let sampled: Vec<Tree> = sample(&mut rng, pop.len(), k).iter().map(|i| pop[i].clone()).collect();
+            let all: Vec<usize> = (0..n_cases).collect();
+            let (scores, used) = ev.evaluate(&sampled, &all, &mut rng);
+            hands_used += used;
+            informed.update(&scores);
+        }
+
+        let active = match arm.downsample {
+            DsKind::None => (0..n_cases).collect(),
+            DsKind::Random => random_subset(n_cases, arm.rate, &mut rng),
+            DsKind::Informed => informed.sample(arm.rate, &mut rng),
+        };
+        let worst_cost = (pop.len() * ev.pool.hands_for(&active).len()) as u64;
+        if generation > 0 && hands_used + worst_cost > params.budget_hands {
+            break;
+        }
+
+        let (m, used) = ev.evaluate(&pop, &active, &mut rng);
+        hands_used += used;
+        let means: Vec<f32> = m.iter().map(|r| mean(r)).collect();
+        let best = (0..pop.len()).max_by(|&a, &b| means[a].total_cmp(&means[b])).unwrap();
+
+        let validation_score = (hands_used >= next_validation).then(|| {
+            while next_validation <= hands_used {
+                next_validation += validation_step.max(1);
+            }
+            validation_eval(params, &pop[best], validation)
+        });
+
+        // Breed the next generation.
+        let mut order: Vec<usize> = (0..pop.len()).collect();
+        order.sort_by(|&a, &b| means[b].total_cmp(&means[a]));
+        let mut next: Vec<Tree> = order[..params.elitism].iter().map(|&i| pop[i].clone()).collect();
+        let eps = (arm.selection == SelKind::EpsLexicase).then(|| mad_epsilon(&m));
+        let mut parents = HashSet::new();
+        let mut select = |rng: &mut ChaCha8Rng| {
+            let p = match arm.selection {
+                SelKind::Tournament => tournament(&means, params.tournament_size, rng),
+                SelKind::Lexicase | SelKind::EpsLexicase => lexicase(&m, eps.as_deref(), rng),
+            };
+            parents.insert(p);
+            p
+        };
+        while next.len() < params.pop_size {
+            let child = if rng.gen_bool(params.p_crossover) {
+                let a = select(&mut rng);
+                let b = select(&mut rng);
+                crossover(&mut rng, &pop[a], &pop[b], params.limits)
+            } else {
+                let a = select(&mut rng);
+                mutate(&mut rng, &pop[a], params.limits)
+            };
+            next.push(child);
+        }
+
+        rows.push(GenRow {
+            generation,
+            hands_used,
+            n_active: active.len(),
+            best_mean: means[best],
+            pop_mean: mean(&means),
+            distinct_vectors: distinct_vectors(&m),
+            specialists: count_specialists(&m, &means),
+            unique_parents: parents.len(),
+            mean_size: mean(&pop.iter().map(|t| t.len() as f32).collect::<Vec<_>>()),
+            sigma_f: std(&means),
+            sigma_n: mean(&m.iter().map(|r| std(r)).collect::<Vec<_>>()),
+            validation: validation_score,
+        });
+        pop = next;
+        generation += 1;
+    }
+
+    // Champion: best mean points over every training deal from every seat, the same criterion for all arms.
+    let all_hands: Vec<HandId> = (0..ev.pool.n_hands() as u32).collect();
+    let champion_scores: Vec<f32> = pop
+        .par_iter()
+        .map(|t| mean(&all_hands.iter().map(|&h| play_outcome(params, &ev.pool, t, h, 0).points as f32).collect::<Vec<_>>()))
+        .collect();
+    let champ = (0..pop.len()).max_by(|&a, &b| champion_scores[a].total_cmp(&champion_scores[b])).unwrap();
+    RunResult { rows, champion: pop[champ].clone(), hands_used, generations: generation }
+}
+
+pub fn validation_eval(params: &Params, tree: &Tree, deals: &[Deal]) -> Score {
+    duplicate_eval(|| Box::new(GpAgent { tree }), &params.opponents, deals, &params.rules)
+}
