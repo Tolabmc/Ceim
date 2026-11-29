@@ -148,3 +148,31 @@ the Vargha-Delaney A12 effect size.
 - *Ruled out:* Lehman & Stanley (2011), "Abandoning Objectives: Evolution Through the Search for
   Novelty Alone", *Evolutionary Computation* 19(2). We have a clear objective, and adding
   novelty search would muddy the selection comparison.
+
+---
+
+## Entry 5: Evolving the first agents: the 5-seed run and our presentation
+**24–27 November 2026**
+
+We implemented the GP system: ramped half-and-half initialisation (depth 2–5), subtree crossover
+(p = 0.9) and mutation, elitism of 1, and a size cap of 100 nodes and depth 12. We ran the smoke
+config to check the pipeline end to end, then the light run: all 13 arms over 5 seeds,
+on 24–25 November.
+
+**Results (mean held-out points per hand vs the training mix, 2,000 deals):**
+- Every A2 selection arm beat the expert baseline (7.86): down-sampled lexicase 10% was highest
+  at 8.17, then down-sampled tournament at 8.13, ε-lexicase 8.12, informed down-sampled lexicase
+  8.10, tournament 8.10 and full lexicase 8.08.
+- Case definition mattered more than selection method: cluster (A3, 7.57) and split (A4, 7.76)
+  cases fell below the expert, and atomic cases (A1, 8.02) were weaker than duplicate (A2).
+- Stochastic opponents made no consistent difference across methods.
+
+We analysed the results with Kruskal-Wallis, pairwise Mann-Whitney tests with Holm correction
+and A12, and plotted learning curves, population diversity and held-out scores for each group of
+arms. We built our presentation around these preliminary results: the research question, the
+experiment design, the light-run results and our predictions for the full run.
+
+The evolved agents play sensibly, but the gaps between selection methods were small, and the
+learning curves flattened well before the budget ran out. Before scaling up to 30 seeds we needed
+to know *why* the runs plateau, so that the full run would not just repeat the light run's limits
+at greater cost.
