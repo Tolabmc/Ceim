@@ -51,6 +51,7 @@ pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params
         fs::create_dir_all(&run_dir)?;
         write_gens(&run_dir.join("gens.csv"), &result)?;
         fs::write(run_dir.join("champion.txt"), result.champion.to_sexp() + "\n")?;
+        fs::write(run_dir.join("champion_exact.txt"), result.champion.to_sexp_exact() + "\n")?;
 
         let mut finals = csv::Writer::from_path(run_dir.join("final.csv"))?;
         finals.write_record(["table", "mean_points", "win_rate", "hands", "seat0", "seat1", "seat2", "seat3"])?;
@@ -256,4 +257,62 @@ fn mean_se(x: &[f64]) -> (f64, f64) {
     let m = x.iter().sum::<f64>() / n;
     let var = x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (n - 1.0);
     (m, (var / n).sqrt())
+}
+
+/// Points per (deal, seat) for a subject on `deals`, index `deal * 4 + seat`.
+fn per_hand_points<'a, F>(make_subject: F, opponents: &[OppKind; 3], deals: &[crate::engine::Deal], rules: &crate::engine::Rules) -> Vec<f64>
+where
+    F: Fn() -> Box<dyn crate::engine::Policy + Send + 'a> + Sync,
+{
+    use crate::eval::{make_opponents, play_seated};
+    deals
+        .par_iter()
+        .flat_map_iter(|d| {
+            let mut subject = make_subject();
+            let mut opps = make_opponents(opponents, 0);
+            (0..4).map(move |seat| play_seated(d, rules, seat, subject.as_mut(), &mut opps).points[seat] as f64).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Re-scores every champion in an experiment directory on `n_deals` held-out deals: mean points,
+/// the paired difference to the expert on the same hands (with its standard error) and per-seat means.
+pub fn rescore(dir: &Path, n_deals: usize, rules: &crate::engine::Rules) -> Result<()> {
+    let deals = deals_from(HELDOUT_SEED, n_deals);
+    let tables = test_tables(&[OppKind::Greedy, OppKind::Expert, OppKind::Random]);
+    let expert: Vec<Vec<f64>> = tables.iter().map(|(_, k)| per_hand_points(|| OppKind::Expert.make(0), k, &deals, rules)).collect();
+    let mut w = csv::Writer::from_path(dir.join("rescore.csv"))?;
+    w.write_record(["arm", "seed", "table", "exact", "mean_points", "diff_vs_expert", "diff_se", "seat0", "seat1", "seat2", "seat3"])?;
+    let mut runs: Vec<(String, String, std::path::PathBuf)> = Vec::new();
+    for arm in fs::read_dir(dir)? {
+        let arm = arm?.path();
+        if !arm.is_dir() {
+            continue;
+        }
+        for seed in fs::read_dir(&arm)? {
+            let seed = seed?.path();
+            if seed.join("champion.txt").exists() {
+                runs.push((arm.file_name().unwrap().to_string_lossy().into(), seed.file_name().unwrap().to_string_lossy().into(), seed));
+            }
+        }
+    }
+    runs.sort();
+    for (arm, seed, path) in runs {
+        let exact = path.join("champion_exact.txt").exists();
+        let text = fs::read_to_string(path.join(if exact { "champion_exact.txt" } else { "champion.txt" }))?;
+        let tree = crate::gp::parse_sexp(text.trim()).with_context(|| format!("parsing champion of {arm}/{seed}"))?;
+        for ((name, kinds), ex) in tables.iter().zip(&expert) {
+            let x = per_hand_points(|| Box::new(GpAgent { tree: &tree }), kinds, &deals, rules);
+            let diff: Vec<f64> = x.iter().zip(ex).map(|(a, b)| a - b).collect();
+            let (m, _) = mean_se(&x);
+            let (dm, dse) = mean_se(&diff);
+            let seats: Vec<String> = (0..4).map(|s| fmt(x.iter().skip(s).step_by(4).sum::<f64>() / n_deals as f64)).collect();
+            let mut rec = vec![arm.clone(), seed.trim_start_matches("seed").to_string(), name.clone(), exact.to_string(), fmt(m), fmt(dm), fmt(dse)];
+            rec.extend(seats);
+            w.write_record(rec)?;
+        }
+        w.flush()?;
+    }
+    println!("Wrote {}", dir.join("rescore.csv").display());
+    Ok(())
 }
