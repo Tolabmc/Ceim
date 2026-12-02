@@ -64,6 +64,12 @@ enum Command {
         #[arg(long, default_value = "results/headroom")]
         out: PathBuf,
     },
+    /// Re-score every champion in a results directory (paired with the expert, per seat).
+    Rescore {
+        dir: PathBuf,
+        #[arg(long, default_value_t = 2000)]
+        deals: usize,
+    },
     /// Statistical comparison of arms in an experiment's results directory.
     Analyze { dir: PathBuf },
 }
@@ -131,6 +137,7 @@ fn main() -> Result<()> {
             experiment::run_experiment(&exp, &arm_params, &out, only.as_deref())?;
         }
         Command::Headroom { deals, samples, out } => experiment::headroom(deals, samples, &Rules::default(), &out)?,
+        Command::Rescore { dir, deals } => experiment::rescore(&dir, deals, &Rules::default())?,
         Command::Analyze { dir } => analyze::analyze(&dir)?,
     }
     Ok(())

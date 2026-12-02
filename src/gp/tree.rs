@@ -136,10 +136,22 @@ impl Tree {
     }
 
     pub fn to_sexp(&self) -> String {
-        fn go(t: &Tree, i: usize, out: &mut String) -> usize {
+        self.sexp(false)
+    }
+
+    /// Like [`Tree::to_sexp`] but with constants printed exactly, so parsing gives the same tree.
+    pub fn to_sexp_exact(&self) -> String {
+        self.sexp(true)
+    }
+
+    fn sexp(&self, exact: bool) -> String {
+        fn go(t: &Tree, i: usize, out: &mut String, exact: bool) -> usize {
             let n = t.nodes[i];
             if n.arity() == 0 {
-                out.push_str(&n.label());
+                match n {
+                    Node::Const(v) if exact => out.push_str(&format!("{v:?}")),
+                    _ => out.push_str(&n.label()),
+                }
                 return i + 1;
             }
             out.push('(');
@@ -147,15 +159,56 @@ impl Tree {
             let mut j = i + 1;
             for _ in 0..n.arity() {
                 out.push(' ');
-                j = go(t, j, out);
+                j = go(t, j, out, exact);
             }
             out.push(')');
             j
         }
         let mut s = String::new();
-        go(self, 0, &mut s);
+        go(self, 0, &mut s, exact);
         s
     }
+}
+
+/// Parses the output of [`Tree::to_sexp`] (or [`Tree::to_sexp_exact`]).
+pub fn parse_sexp(text: &str) -> Option<Tree> {
+    let tokens: Vec<String> = text.replace('(', " ( ").replace(')', " ) ").split_whitespace().map(String::from).collect();
+    let mut nodes = Vec::new();
+    let mut i = 0;
+    fn go(t: &[String], i: &mut usize, out: &mut Vec<Node>) -> Option<()> {
+        let tok = t.get(*i)?;
+        *i += 1;
+        if tok == "(" {
+            let op = t.get(*i)?;
+            *i += 1;
+            let node = match op.as_str() {
+                "+" => Node::Add,
+                "-" => Node::Sub,
+                "*" => Node::Mul,
+                "/" => Node::Div,
+                "max" => Node::Max,
+                "min" => Node::Min,
+                "neg" => Node::Neg,
+                "if>" => Node::IfGt,
+                _ => return None,
+            };
+            out.push(node);
+            for _ in 0..node.arity() {
+                go(t, i, out)?;
+            }
+            (t.get(*i)? == ")").then_some(())?;
+            *i += 1;
+            Some(())
+        } else if let Some(k) = features::NAMES.iter().position(|n| n == tok) {
+            out.push(Node::Feat(k as u8));
+            Some(())
+        } else {
+            out.push(Node::Const(tok.parse().ok()?));
+            Some(())
+        }
+    }
+    go(&tokens, &mut i, &mut nodes)?;
+    (i == tokens.len()).then_some(Tree { nodes })
 }
 
 /// Plays the legal card with the highest tree score (ties go to the lowest card index).
@@ -202,6 +255,17 @@ mod tests {
         f[0] = 0.2;
         assert_eq!(t.eval(&f), -0.2);
         assert_eq!(t.to_sexp(), "(if> value 0.500 (+ is_trump 1.000) (neg value))");
+    }
+
+    #[test]
+    fn sexp_round_trip() {
+        use crate::gp::variation::{Limits, init_population};
+        use rand::SeedableRng;
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(5);
+        for t in init_population(&mut rng, 100, 2, 6, Limits { max_size: 200, max_depth: 12, n_features: features::N }) {
+            assert_eq!(parse_sexp(&t.to_sexp_exact()), Some(t.clone()));
+            assert_eq!(parse_sexp(&t.to_sexp()).map(|p| p.len()), Some(t.len()));
+        }
     }
 
     #[test]
