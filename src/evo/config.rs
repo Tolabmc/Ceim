@@ -60,6 +60,18 @@ pub struct Params {
     pub hof_interval: usize,
     #[serde(default = "ten")]
     pub hof_size: usize,
+    /// Elite ratchet (0 = off). Each generation the top `elite_candidates` individuals on the
+    /// generation's cases are re-scored, together with the current elites, on a fixed elite set of
+    /// duplicate deals; the best `elitism` of them by that score become the elites. Without it the
+    /// elites are whoever scored best on the (down-sampled, noisy) cases of one generation.
+    #[serde(default)]
+    pub elite_candidates: usize,
+    /// Deals in the elite set (0 = use the training pool's deals).
+    #[serde(default)]
+    pub elite_deals: usize,
+    /// If set, the down-sampling rate grows linearly from the arm's `rate` to this value over the budget.
+    #[serde(default)]
+    pub rate_end: Option<f64>,
     /// Replace the training pool every N generations (0 = fixed pool).
     #[serde(default)]
     pub pool_refresh: usize,

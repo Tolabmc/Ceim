@@ -1,5 +1,5 @@
 use super::cases::{HandId, Outcome, Pool, deals_from};
-use super::config::{Arm, DsKind, Params, SelKind};
+use super::config::{Arm, CaseKind, DsKind, Params, SelKind};
 use super::downsample::{Informed, random_subset};
 use super::selection::{lexicase, mad_epsilon, tournament};
 use crate::engine::{Deal, Policy, mix};
@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 const TRAIN_TAG: u64 = 0x7124;
 const INIT_TAG: u64 = 0x1417;
 const EVO_TAG: u64 = 0xE70;
+const ELITE_TAG: u64 = 0xE117E;
 
 pub struct GenRow {
     pub generation: usize,
@@ -28,6 +29,10 @@ pub struct GenRow {
     pub mean_size: f32,
     pub sigma_f: f32,
     pub sigma_n: f32,
+    /// Best elite's mean points on the elite set (elite ratchet only).
+    pub elite_score: Option<f32>,
+    /// Share of offspring identical to their (first) parent: failed or neutral-by-construction variation.
+    pub clone_frac: f32,
     pub validation: Option<Score>,
 }
 
@@ -157,6 +162,19 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
         cache: HashMap::new(),
         hof: Vec::new(),
     };
+    // Elite ratchet: a separate evaluator over a fixed set of duplicate deals.
+    let mut elite_ev = (params.elite_candidates > 0).then(|| Evaluator {
+        params,
+        pool: if params.elite_deals > 0 {
+            Pool::new(CaseKind::Duplicate, deals_from(mix(seed, ELITE_TAG), params.elite_deals))
+        } else {
+            Pool::new(CaseKind::Duplicate, ev.pool.deals.clone())
+        },
+        stochastic: arm.stochastic,
+        cache: HashMap::new(),
+        hof: Vec::new(),
+    });
+    let mut elites: Vec<(Tree, f32)> = Vec::new();
     let mut informed = Informed::new(ev.pool.cases.len());
     let validation_step = params.budget_hands / params.validation_points.max(1) as u64;
     let mut next_validation = 0u64;
@@ -181,12 +199,17 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
             informed.update(&scores);
         }
 
+        let rate = match params.rate_end {
+            Some(end) => arm.rate + (end - arm.rate) * (hands_used as f64 / params.budget_hands as f64).min(1.0),
+            None => arm.rate,
+        };
         let active = match arm.downsample {
             DsKind::None => (0..n_cases).collect(),
-            DsKind::Random => random_subset(n_cases, arm.rate, &mut rng),
-            DsKind::Informed => informed.sample(arm.rate, &mut rng),
+            DsKind::Random => random_subset(n_cases, rate, &mut rng),
+            DsKind::Informed => informed.sample(rate, &mut rng),
         };
-        let worst_cost = (pop.len() * ev.pool.hands_for(&active).len()) as u64;
+        let elite_cost = elite_ev.as_ref().map_or(0, |e| ((params.elite_candidates + params.elitism) * e.pool.n_hands()) as u64);
+        let worst_cost = (pop.len() * ev.pool.hands_for(&active).len()) as u64 + elite_cost;
         if generation > 0 && hands_used + worst_cost > params.budget_hands {
             break;
         }
@@ -201,19 +224,52 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
             }
             ev.hof.push(pop[best].clone());
             ev.cache.clear();
+            if let Some(e) = elite_ev.as_mut() {
+                e.hof = ev.hof.clone();
+                e.cache.clear();
+            }
+        }
+
+        let mut order: Vec<usize> = (0..pop.len()).collect();
+        order.sort_by(|&a, &b| means[b].total_cmp(&means[a]));
+        if let Some(e) = elite_ev.as_mut() {
+            if params.elite_deals == 0 && params.pool_refresh > 0 {
+                // The elite set follows the training pool.
+                if e.pool.deals.first().map(|d| d.seed) != ev.pool.deals.first().map(|d| d.seed) {
+                    e.pool = Pool::new(CaseKind::Duplicate, ev.pool.deals.clone());
+                    e.cache.clear();
+                }
+            }
+            let mut cands: Vec<Tree> = elites.iter().map(|(t, _)| t.clone()).collect();
+            let mut seen: HashSet<u64> = cands.iter().map(Tree::hash64).collect();
+            for &i in order.iter().take(params.elite_candidates) {
+                if seen.insert(pop[i].hash64()) {
+                    cands.push(pop[i].clone());
+                }
+            }
+            let all: Vec<usize> = (0..e.pool.cases.len()).collect();
+            let (em, used) = e.evaluate(&cands, &all, &mut rng);
+            hands_used += used;
+            let mut scored: Vec<(Tree, f32)> = cands.into_iter().zip(em.iter().map(|r| mean(r))).collect();
+            scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+            scored.truncate(params.elitism.max(1));
+            elites = scored;
         }
 
         let validation_score = (hands_used >= next_validation).then(|| {
             while next_validation <= hands_used {
                 next_validation += validation_step.max(1);
             }
-            validation_eval(params, &pop[best], validation)
+            let tracked = elites.first().map_or(&pop[best], |(t, _)| t);
+            validation_eval(params, tracked, validation)
         });
 
         // Breed the next generation.
-        let mut order: Vec<usize> = (0..pop.len()).collect();
-        order.sort_by(|&a, &b| means[b].total_cmp(&means[a]));
-        let mut next: Vec<Tree> = order[..params.elitism].iter().map(|&i| pop[i].clone()).collect();
+        let mut next: Vec<Tree> = if elite_ev.is_some() {
+            elites.iter().take(params.elitism).map(|(t, _)| t.clone()).collect()
+        } else {
+            order[..params.elitism].iter().map(|&i| pop[i].clone()).collect()
+        };
         let eps = (arm.selection == SelKind::EpsLexicase).then(|| mad_epsilon(&m));
         let mut parents = HashSet::new();
         let mut select = |rng: &mut ChaCha8Rng| {
@@ -224,15 +280,18 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
             parents.insert(p);
             p
         };
+        let n_elites = next.len();
+        let mut clones = 0usize;
         while next.len() < params.pop_size {
-            let child = if rng.gen_bool(params.p_crossover) {
+            let (child, a) = if rng.gen_bool(params.p_crossover) {
                 let a = select(&mut rng);
                 let b = select(&mut rng);
-                crossover(&mut rng, &pop[a], &pop[b], params.limits)
+                (crossover(&mut rng, &pop[a], &pop[b], params.limits), a)
             } else {
                 let a = select(&mut rng);
-                mutate(&mut rng, &pop[a], params.limits)
+                (mutate(&mut rng, &pop[a], params.limits), a)
             };
+            clones += (child == pop[a]) as usize;
             next.push(child);
         }
 
@@ -248,6 +307,8 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
             mean_size: mean(&pop.iter().map(|t| t.len() as f32).collect::<Vec<_>>()),
             sigma_f: std(&means),
             sigma_n: mean(&m.iter().map(|r| std(r)).collect::<Vec<_>>()),
+            elite_score: elites.first().map(|e| e.1),
+            clone_frac: clones as f32 / (params.pop_size - n_elites).max(1) as f32,
             validation: validation_score,
         });
         pop = next;
@@ -261,6 +322,11 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
         .map(|t| mean(&all_hands.iter().map(|&h| play_outcome(params, &ev.pool, &ev.hof, t, h, 0).points as f32).collect::<Vec<_>>()))
         .collect();
     let champ = (0..pop.len()).max_by(|&a, &b| champion_scores[a].total_cmp(&champion_scores[b])).unwrap();
+    if let Some((tree, _)) = elites.first() {
+        // With the ratchet, the champion is the best elite (scored on the elite set, not the final pool).
+        let train = mean(&all_hands.iter().map(|&h| play_outcome(params, &ev.pool, &ev.hof, tree, h, 0).points as f32).collect::<Vec<_>>());
+        return RunResult { rows, champion: tree.clone(), hands_used, generations: generation, champion_train: train };
+    }
     RunResult { rows, champion: pop[champ].clone(), hands_used, generations: generation, champion_train: champion_scores[champ] }
 }
 

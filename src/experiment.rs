@@ -118,6 +118,8 @@ fn write_gens(path: &Path, r: &RunResult) -> Result<()> {
         "mean_size",
         "sigma_f",
         "sigma_n",
+        "elite_score",
+        "clone_frac",
         "val_points",
         "val_win_rate",
     ])?;
@@ -135,6 +137,8 @@ fn write_gens(path: &Path, r: &RunResult) -> Result<()> {
             g.mean_size.to_string(),
             g.sigma_f.to_string(),
             g.sigma_n.to_string(),
+            g.elite_score.map(|x| x.to_string()).unwrap_or_default(),
+            g.clone_frac.to_string(),
             vp,
             vw,
         ])?;
