@@ -4,14 +4,14 @@ use crate::agents::OppKind;
 use crate::engine::{Deal, HandResult, Policy, Rules, play_hand};
 use rayon::prelude::*;
 
-pub type Opponents = Vec<Box<dyn Policy + Send>>;
+pub type Opponents<'a> = Vec<Box<dyn Policy + Send + 'a>>;
 
-pub fn make_opponents(kinds: &[OppKind; 3], salt: u64) -> Opponents {
+pub fn make_opponents(kinds: &[OppKind; 3], salt: u64) -> Opponents<'static> {
     kinds.iter().map(|k| k.make(salt)).collect()
 }
 
 /// Plays `deal` with `subject` in `seat` and the opponents clockwise after it.
-pub fn play_seated(deal: &Deal, rules: &Rules, seat: usize, subject: &mut dyn Policy, opps: &mut Opponents) -> HandResult {
+pub fn play_seated(deal: &Deal, rules: &Rules, seat: usize, subject: &mut dyn Policy, opps: &mut Opponents<'_>) -> HandResult {
     let mut slots: [Option<&mut dyn Policy>; 4] = [None, None, None, None];
     slots[seat] = Some(subject);
     for (j, o) in opps.iter_mut().enumerate() {

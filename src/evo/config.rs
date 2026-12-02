@@ -49,6 +49,17 @@ pub struct Params {
     pub init_max_depth: usize,
     /// Training opponents, seated clockwise after the agent.
     pub opponents: [OppKind; 3],
+    /// Further training tables. Deal `d` is played against table `d % n` of `[opponents] + extra_tables`.
+    #[serde(default)]
+    pub extra_tables: Vec<[OppKind; 3]>,
+    /// Hall of fame: every `hof_interval` generations (0 = off) the generation's best individual
+    /// joins a hall of fame of at most `hof_size` past champions. Once it is non-empty, the
+    /// random seat of the training table is replaced by a hall-of-fame member (deal `d` meets
+    /// member `d % len`), so the population keeps meeting stronger, changing opponents.
+    #[serde(default)]
+    pub hof_interval: usize,
+    #[serde(default = "ten")]
+    pub hof_size: usize,
     /// Replace the training pool every N generations (0 = fixed pool).
     #[serde(default)]
     pub pool_refresh: usize,
@@ -80,6 +91,13 @@ pub struct Arm {
     /// Random opponents draw fresh randomness on every evaluation, making cases noisy.
     #[serde(default)]
     pub stochastic: bool,
+    /// Per-arm overrides of `[params]` entries (e.g. `params = { pool_refresh = 1 }`).
+    #[serde(default)]
+    pub params: Option<toml::Table>,
+}
+
+fn ten() -> usize {
+    10
 }
 
 fn one() -> f64 {
@@ -94,4 +112,25 @@ pub struct Experiment {
     pub params: Params,
     #[serde(rename = "arm")]
     pub arms: Vec<Arm>,
+}
+
+impl Experiment {
+    /// Parses an experiment, resolving each arm's parameter overrides.
+    pub fn parse(text: &str) -> anyhow::Result<(Experiment, Vec<Params>)> {
+        let exp: Experiment = toml::from_str(text)?;
+        let raw: toml::Table = toml::from_str(text)?;
+        let base = raw.get("params").and_then(|v| v.as_table()).cloned().unwrap_or_default();
+        let per_arm = exp
+            .arms
+            .iter()
+            .map(|a| {
+                let mut t = base.clone();
+                for (k, v) in a.params.iter().flatten() {
+                    t.insert(k.clone(), v.clone());
+                }
+                Params::deserialize(t).map_err(|e| anyhow::anyhow!("arm {}: {e}", a.name))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        Ok((exp, per_arm))
+    }
 }

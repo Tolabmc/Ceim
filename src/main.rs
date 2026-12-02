@@ -55,6 +55,13 @@ enum Command {
         #[arg(long)]
         seeds: Option<u64>,
     },
+    /// Headroom above the hand-written players: perfect-information bound and a PIMC search player.
+    Headroom {
+        #[arg(long, default_value_t = 500)]
+        deals: usize,
+        #[arg(long, default_value_t = 20)]
+        samples: usize,
+    },
     /// Statistical comparison of arms in an experiment's results directory.
     Analyze { dir: PathBuf },
 }
@@ -115,12 +122,13 @@ fn main() -> Result<()> {
         }
         Command::Run { config, out, only, seeds } => {
             let text = std::fs::read_to_string(&config).with_context(|| format!("reading {}", config.display()))?;
-            let mut exp: evo::config::Experiment = toml::from_str(&text)?;
+            let (mut exp, arm_params) = evo::config::Experiment::parse(&text)?;
             if let Some(s) = seeds {
                 exp.seeds = s;
             }
-            experiment::run_experiment(&exp, &out, only.as_deref())?;
+            experiment::run_experiment(&exp, &arm_params, &out, only.as_deref())?;
         }
+        Command::Headroom { deals, samples } => experiment::headroom(deals, samples, &Rules::default()),
         Command::Analyze { dir } => analyze::analyze(&dir)?,
     }
     Ok(())

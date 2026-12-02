@@ -65,6 +65,8 @@ pub struct Obs<'a> {
     pub hand: CardSet,
     /// Cards played to the current trick so far, in play order, with their seats.
     pub trick: &'a [(u8, Card)],
+    /// Every card played this hand so far (public information), in order, with its seat.
+    pub history: &'a [(u8, Card)],
     pub trick_no: u8,
     /// Every card played this hand, including the current trick.
     pub played: CardSet,
@@ -144,63 +146,160 @@ pub fn play_hand_traced(
     deal: &Deal,
     rules: &Rules,
     policies: &mut [&mut dyn Policy; 4],
-    mut trace: Option<&mut Vec<TraceEvent>>,
+    trace: Option<&mut Vec<TraceEvent>>,
 ) -> HandResult {
-    let trump = deal.trump();
-    let (mut hands, _) = deal.robbed(rules);
     for (seat, p) in policies.iter_mut().enumerate() {
         p.new_hand(deal.seed, seat as u8);
     }
+    let mut state = HandState::new(deal, rules);
+    state.play_out(rules, policies, trace)
+}
 
-    let mut played: CardSet = 0;
-    let mut tricks_won = [0u8; 4];
-    let mut trick_winners = [0u8; 5];
-    let mut tricks: [[Card; 4]; 5] = [[0; 4]; 5];
-    let mut best_trump_played = 0u8;
-    let mut leader = (DEALER + 1) % 4;
+/// A hand in progress. Cloning it lets search players simulate continuations.
+#[derive(Clone, Copy, Debug)]
+pub struct HandState {
+    pub trump: u8,
+    pub turn_up: Card,
+    pub hands: [CardSet; 4],
+    pub played: CardSet,
+    pub tricks_won: [u8; 4],
+    pub trick_winners: [u8; 5],
+    pub tricks: [[Card; 4]; 5],
+    pub best_trump_played: u8,
+    pub leader: usize,
+    pub trick_no: usize,
+    trick: [(u8, Card); 4],
+    trick_len: usize,
+    /// Every card played this hand, in order, with its seat.
+    history: [(u8, Card); 20],
+    n_played: usize,
+}
 
-    for trick_no in 0..5 {
-        let mut trick: Vec<(u8, Card)> = Vec::with_capacity(4);
-        for i in 0..4 {
-            let seat = (leader + i) % 4;
-            let hand = hands[seat];
-            let legal = rules.legal_moves(hand, trick.first().map(|&(_, c)| c), trump);
-            let obs = Obs {
-                seat: seat as u8,
-                trump,
-                turn_up: deal.turn_up,
-                hand,
-                trick: &trick,
-                trick_no: trick_no as u8,
-                played,
-                tricks_won,
-                best_trump_played,
-                rules,
-            };
-            let c = policies[seat].choose(&obs, legal);
+impl HandState {
+    pub fn new(deal: &Deal, rules: &Rules) -> HandState {
+        let (hands, _) = deal.robbed(rules);
+        HandState {
+            trump: deal.trump(),
+            turn_up: deal.turn_up,
+            hands,
+            played: 0,
+            tricks_won: [0; 4],
+            trick_winners: [0; 5],
+            tricks: [[0; 4]; 5],
+            best_trump_played: 0,
+            leader: (DEALER + 1) % 4,
+            trick_no: 0,
+            trick: [(0, 0); 4],
+            trick_len: 0,
+            history: [(0, 0); 20],
+            n_played: 0,
+        }
+    }
+
+    /// A hand starting from the given (already robbed) hands, before any card is played.
+    pub fn from_hands(trump: u8, turn_up: Card, hands: [CardSet; 4]) -> HandState {
+        HandState {
+            trump,
+            turn_up,
+            hands,
+            played: 0,
+            tricks_won: [0; 4],
+            trick_winners: [0; 5],
+            tricks: [[0; 4]; 5],
+            best_trump_played: 0,
+            leader: (DEALER + 1) % 4,
+            trick_no: 0,
+            trick: [(0, 0); 4],
+            trick_len: 0,
+            history: [(0, 0); 20],
+            n_played: 0,
+        }
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.trick_no >= 5
+    }
+
+    /// Seat to play next.
+    pub fn to_move(&self) -> usize {
+        (self.leader + self.trick_len) % 4
+    }
+
+    pub fn current_trick(&self) -> &[(u8, Card)] {
+        &self.trick[..self.trick_len]
+    }
+
+    pub fn history(&self) -> &[(u8, Card)] {
+        &self.history[..self.n_played]
+    }
+
+    pub fn legal(&self, rules: &Rules) -> CardSet {
+        rules.legal_moves(self.hands[self.to_move()], self.current_trick().first().map(|&(_, c)| c), self.trump)
+    }
+
+    pub fn obs<'a>(&'a self, rules: &'a Rules) -> Obs<'a> {
+        let seat = self.to_move();
+        Obs {
+            seat: seat as u8,
+            trump: self.trump,
+            turn_up: self.turn_up,
+            hand: self.hands[seat],
+            trick: self.current_trick(),
+            history: self.history(),
+            trick_no: self.trick_no as u8,
+            played: self.played,
+            tricks_won: self.tricks_won,
+            best_trump_played: self.best_trump_played,
+            rules,
+        }
+    }
+
+    /// Plays `c` for the seat to move, completing the trick if it is the fourth card.
+    pub fn apply(&mut self, c: Card) {
+        let seat = self.to_move();
+        self.hands[seat] &= !bit(c);
+        self.played |= bit(c);
+        self.best_trump_played = self.best_trump_played.max(trump_order(c, self.trump));
+        self.trick[self.trick_len] = (seat as u8, c);
+        self.trick_len += 1;
+        self.history[self.n_played] = (seat as u8, c);
+        self.n_played += 1;
+        if self.trick_len == 4 {
+            let cards = self.trick.map(|(_, c)| c);
+            let winner = self.trick[trick_winner(&cards, self.trump)].0;
+            self.tricks[self.trick_no] = cards;
+            self.trick_winners[self.trick_no] = winner;
+            self.tricks_won[winner as usize] += 1;
+            self.leader = winner as usize;
+            self.trick_len = 0;
+            self.trick_no += 1;
+        }
+    }
+
+    /// Final scores; only valid once the hand is over.
+    pub fn result(&self, rules: &Rules) -> HandResult {
+        let bonus_trick = if rules.best_trump_bonus { Some(bonus_trick(&self.tricks, self.trump)) } else { None };
+        let mut points = [0u8; 4];
+        for (k, &w) in self.trick_winners.iter().enumerate() {
+            points[w as usize] += 5 + if bonus_trick == Some(k as u8) { 5 } else { 0 };
+        }
+        HandResult { points, trick_winners: self.trick_winners, bonus_trick }
+    }
+
+    /// Plays the hand to the end with `policies` (indexed by seat).
+    pub fn play_out(&mut self, rules: &Rules, policies: &mut [&mut dyn Policy; 4], mut trace: Option<&mut Vec<TraceEvent>>) -> HandResult {
+        while !self.is_over() {
+            let seat = self.to_move();
+            let legal = self.legal(rules);
+            let c = policies[seat].choose(&self.obs(rules), legal);
             assert!(legal & bit(c) != 0, "policy in seat {seat} played illegal card {}", name(c));
-            hands[seat] &= !bit(c);
-            played |= bit(c);
-            best_trump_played = best_trump_played.max(trump_order(c, trump));
-            trick.push((seat as u8, c));
             if let Some(t) = trace.as_deref_mut() {
                 t.push(TraceEvent { seat: seat as u8, card: c });
             }
+            self.apply(c);
         }
-        let cards: Vec<Card> = trick.iter().map(|&(_, c)| c).collect();
-        let winner = trick[trick_winner(&cards, trump)].0;
-        tricks[trick_no].copy_from_slice(&cards);
-        trick_winners[trick_no] = winner;
-        tricks_won[winner as usize] += 1;
-        leader = winner as usize;
+        self.result(rules)
     }
-
-    let bonus_trick = if rules.best_trump_bonus { Some(bonus_trick(&tricks, trump)) } else { None };
-    let mut points = [0u8; 4];
-    for (k, &w) in trick_winners.iter().enumerate() {
-        points[w as usize] += 5 + if bonus_trick == Some(k as u8) { 5 } else { 0 };
-    }
-    HandResult { points, trick_winners, bonus_trick }
 }
 
 /// Trick holding the highest trump played, or if none, the highest card of the suit led first.

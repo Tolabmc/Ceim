@@ -1,0 +1,73 @@
+# Plateau investigation, step 2: one change at a time on down-sampled tournament (the light run's best arm).
+# The control is baseline/A2-B2-ds-tournament-10 (same seeds, same settings).
+name = "round2"
+seeds = 10
+
+[params]
+pop_size = 200
+pool_size = 200
+budget_hands = 60000000
+tournament_size = 7
+p_crossover = 0.9
+elitism = 1
+limits = { max_size = 100, max_depth = 12 }
+init_min_depth = 2
+init_max_depth = 5
+opponents = ["greedy", "expert", "random"]
+pool_refresh = 0
+informed_rho = 0.05
+informed_interval = 5
+validation_deals = 500
+validation_points = 30
+heldout_deals = 2000
+
+# New deals every generation instead of a fixed pool of 200 (tests overfitting to the pool).
+[[arm]]
+name = "fresh-deals"
+groups = ["round2"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { pool_refresh = 1 }
+
+# 8 extra card features (tests whether the representation caps strength).
+[[arm]]
+name = "extended-features"
+groups = ["round2"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { limits = { max_size = 100, max_depth = 12, n_features = 24 } }
+
+# More mutation, less crossover (tests loss of variation).
+[[arm]]
+name = "mutation-heavy"
+groups = ["round2"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { p_crossover = 0.5 }
+
+# Train against three tables in rotation (tests exploitation of one fixed opponent mix).
+[[arm]]
+name = "multi-table"
+groups = ["round2"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { extra_tables = [["expert", "expert", "expert"], ["greedy", "greedy", "greedy"]] }
+
+# Hall of fame: the random seat is replaced by one of the last 10 champions, refreshed every 100
+# generations (tests whether a fixed, easily exploited opponent mix caps strength).
+[[arm]]
+name = "hall-of-fame"
+groups = ["round2"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { hof_interval = 100, hof_size = 10 }
