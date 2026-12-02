@@ -1,0 +1,119 @@
+# Plateau investigation, step 4: building on round 3's best setting, R = ratchet + fresh deals every
+# generation + p_crossover 0.5, applied to both down-sampled tournament (T) and lexicase (L).
+# Tests whether the ratchet is needed, then more mutation, a larger population, a larger size cap and a
+# three-times-longer run.
+name = "round4"
+seeds = 10
+
+[params]
+pop_size = 200
+pool_size = 200
+budget_hands = 60000000
+tournament_size = 7
+p_crossover = 0.9
+elitism = 1
+limits = { max_size = 100, max_depth = 12 }
+init_min_depth = 2
+init_max_depth = 5
+opponents = ["greedy", "expert", "random"]
+pool_refresh = 0
+informed_rho = 0.05
+informed_interval = 5
+validation_deals = 500
+validation_points = 30
+heldout_deals = 2000
+
+# Control: fresh deals + p_crossover 0.5 without the ratchet (is the ratchet needed?).
+[[arm]]
+name = "T-fresh-mutation"
+groups = ["round4", "fresh-mutation"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { pool_refresh = 1, p_crossover = 0.5 }
+
+[[arm]]
+name = "L-fresh-mutation"
+groups = ["round4", "fresh-mutation"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { pool_refresh = 1, p_crossover = 0.5 }
+
+# R with p_crossover 0.1 (mostly mutation).
+[[arm]]
+name = "T-R-mutation-dominant"
+groups = ["round4", "R-mutation-dominant"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.1 }
+
+[[arm]]
+name = "L-R-mutation-dominant"
+groups = ["round4", "R-mutation-dominant"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.1 }
+
+# R with population 500 (same hand budget, so fewer generations).
+[[arm]]
+name = "T-R-pop500"
+groups = ["round4", "R-pop500"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, pop_size = 500 }
+
+[[arm]]
+name = "L-R-pop500"
+groups = ["round4", "R-pop500"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, pop_size = 500 }
+
+# R with the size cap raised from 100 to 200 nodes (depth 12 to 17).
+[[arm]]
+name = "T-R-size200"
+groups = ["round4", "R-size200"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, limits = { max_size = 200, max_depth = 17 } }
+
+[[arm]]
+name = "L-R-size200"
+groups = ["round4", "R-size200"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, limits = { max_size = 200, max_depth = 17 } }
+
+# R with three times the budget (180M hands).
+[[arm]]
+name = "T-R-long"
+groups = ["round4", "R-long"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, budget_hands = 180000000 }
+
+[[arm]]
+name = "L-R-long"
+groups = ["round4", "R-long"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, budget_hands = 180000000 }
