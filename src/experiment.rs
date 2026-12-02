@@ -31,9 +31,16 @@ pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params
         .iter()
         .enumerate()
         .filter(|(_, a)| only.is_none_or(|o| a.name.contains(o)))
-        .flat_map(|(i, _)| (0..exp.seeds).map(move |s| (i, s)))
+        .flat_map(|(i, _)| (exp.first_seed..exp.first_seed + exp.seeds).map(move |s| (i, s)))
         .collect();
-    println!("{} runs ({} arms x {} seeds), budget {} hands each", jobs.len(), jobs.len() as u64 / exp.seeds, exp.seeds, p.budget_hands);
+    println!(
+        "{} runs ({} arms x seeds {}..{}), budget {} hands each",
+        jobs.len(),
+        jobs.len() as u64 / exp.seeds.max(1),
+        exp.first_seed,
+        exp.first_seed + exp.seeds,
+        p.budget_hands
+    );
 
     let summary = Mutex::new(csv::Writer::from_path(dir.join("summary.csv"))?);
     summary.lock().unwrap().write_record([
