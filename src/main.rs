@@ -54,6 +54,9 @@ enum Command {
         /// Override the number of seeds.
         #[arg(long)]
         seeds: Option<u64>,
+        /// First seed to run (default 0, or the config's `first_seed`).
+        #[arg(long)]
+        first_seed: Option<u64>,
     },
     /// Headroom above the hand-written players: perfect-information bound and a PIMC search player.
     Headroom {
@@ -128,11 +131,14 @@ fn main() -> Result<()> {
                 println!("{:<10} {:<10} {:>12.3} {:>9.3}", subject.name(), table, s.mean_points, s.win_rate);
             }
         }
-        Command::Run { config, out, only, seeds } => {
+        Command::Run { config, out, only, seeds, first_seed } => {
             let text = std::fs::read_to_string(&config).with_context(|| format!("reading {}", config.display()))?;
             let (mut exp, arm_params) = evo::config::Experiment::parse(&text)?;
             if let Some(s) = seeds {
                 exp.seeds = s;
+            }
+            if let Some(f) = first_seed {
+                exp.first_seed = f;
             }
             experiment::run_experiment(&exp, &arm_params, &out, only.as_deref())?;
         }

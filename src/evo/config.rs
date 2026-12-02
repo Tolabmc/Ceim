@@ -121,6 +121,9 @@ fn one() -> f64 {
 pub struct Experiment {
     pub name: String,
     pub seeds: u64,
+    /// Seeds run are `first_seed..first_seed + seeds` (lets later batches extend earlier ones).
+    #[serde(default)]
+    pub first_seed: u64,
     pub params: Params,
     #[serde(rename = "arm")]
     pub arms: Vec<Arm>,
