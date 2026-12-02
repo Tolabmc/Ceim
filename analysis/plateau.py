@@ -4,7 +4,7 @@
 # ///
 """Plateau analysis across one or more experiment directories.
 
-Usage: uv run analysis/plateau.py <out_dir> results/<exp> [results/<exp> ...]
+Usage: uv run analysis/plateau.py <out_dir> [--ref <arm substring>] results/<exp> [results/<exp> ...]
 
 For every arm (seeds pooled) it reports:
   * held-out points per hand on each test table: mean, bootstrap 95% CI over seeds, median;
@@ -64,6 +64,11 @@ def load(dirs):
         d = Path(d)
         s = pd.read_csv(d / "summary.csv")
         s["exp"] = d.name
+        # Per-seat scores and paired differences to the expert come from `ceim rescore` when present.
+        if (d / "rescore.csv").exists():
+            r = pd.read_csv(d / "rescore.csv")
+            s = s.drop(columns=[c for c in ["seat0", "seat1", "seat2", "seat3"] if c in s])
+            s = s.merge(r[["arm", "seed", "table", "diff_vs_expert", "diff_se", "seat0", "seat1", "seat2", "seat3"]], on=["arm", "seed", "table"], how="left")
         summ.append(s)
         for f in d.glob("*/seed*/gens.csv"):
             g = pd.read_csv(f)
@@ -92,10 +97,19 @@ def plateau_stats(val):
 
 
 def main():
-    out = Path(sys.argv[1])
+    args = sys.argv[1:]
+    out = Path(args.pop(0))
+    ref_sub = None
+    if args and args[0] == "--ref":
+        args.pop(0)
+        ref_sub = args.pop(0)
     out.mkdir(parents=True, exist_ok=True)
-    summ, gens = load(sys.argv[2:])
+    summ, gens = load(args)
     arms = list(dict.fromkeys(summ["arm"]))
+    if ref_sub:
+        ref_arm = next(a for a in arms if ref_sub in a)
+        arms.remove(ref_arm)
+        arms.insert(0, ref_arm)
 
     rows = []
     for arm in arms:
@@ -113,6 +127,9 @@ def main():
             r["gen_gap"] = gap.mean()
             lo, hi = boot_ci(gap)
             r["gen_gap_ci"] = f"[{lo:.3f}, {hi:.3f}]"
+        for col in ["diff_vs_expert", "seat0", "seat1", "seat2", "seat3"]:
+            if col in tm:
+                r[f"mix_{col}"] = tm[col].mean()
         r["generations"] = s.generations.median()
         r["champion_size"] = s.champion_size.median()
         g = gens[gens.arm == arm].copy()
@@ -135,6 +152,10 @@ def main():
     table.to_csv(out / "plateau_summary.csv", index=False)
     with pd.option_context("display.width", 250, "display.max_columns", 50, "display.precision", 3):
         print(table[["arm", "seeds", "train_mix_mean", "train_mix_ci", "expert_mean", "expert_ci", "greedy_mean", "gen_gap", "hands_to_95pct_gain_M", "late_gain", "late_gain_ci", "unique_parents_lastq", "mean_size_lastq", "generations"]].to_string(index=False))
+        seat_cols = [c for c in ["mix_diff_vs_expert", "mix_seat0", "mix_seat1", "mix_seat2", "mix_seat3"] if c in table]
+        if seat_cols:
+            print("\nvs training mix: paired difference to the expert and per-seat means (seat0 leads first, seat3 deals)")
+            print(table[["arm"] + seat_cols].to_string(index=False))
 
     # Pairwise vs the first arm (Mann-Whitney U, Vargha-Delaney A12) on each test table.
     ref = arms[0]
