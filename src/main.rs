@@ -61,6 +61,8 @@ enum Command {
         deals: usize,
         #[arg(long, default_value_t = 20)]
         samples: usize,
+        #[arg(long, default_value = "results/headroom")]
+        out: PathBuf,
     },
     /// Statistical comparison of arms in an experiment's results directory.
     Analyze { dir: PathBuf },
@@ -128,7 +130,7 @@ fn main() -> Result<()> {
             }
             experiment::run_experiment(&exp, &arm_params, &out, only.as_deref())?;
         }
-        Command::Headroom { deals, samples } => experiment::headroom(deals, samples, &Rules::default()),
+        Command::Headroom { deals, samples, out } => experiment::headroom(deals, samples, &Rules::default(), &out)?,
         Command::Analyze { dir } => analyze::analyze(&dir)?,
     }
     Ok(())
