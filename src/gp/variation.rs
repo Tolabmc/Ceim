@@ -7,11 +7,18 @@ use serde::Deserialize;
 pub struct Limits {
     pub max_size: usize,
     pub max_depth: usize,
+    /// Number of features available as terminals (16 = original set, up to `features::N`).
+    #[serde(default = "base_features")]
+    pub n_features: usize,
 }
 
-fn terminal(rng: &mut impl Rng) -> Node {
+fn base_features() -> usize {
+    features::BASE
+}
+
+fn terminal(rng: &mut impl Rng, n_features: usize) -> Node {
     if rng.gen_bool(0.75) {
-        Node::Feat(rng.gen_range(0..features::N as u8))
+        Node::Feat(rng.gen_range(0..n_features as u8))
     } else {
         Node::Const(rng.gen_range(-1.0..1.0))
     }
@@ -21,18 +28,18 @@ fn function(rng: &mut impl Rng) -> Node {
     Node::FUNCTIONS[rng.gen_range(0..Node::FUNCTIONS.len())]
 }
 
-fn build(rng: &mut impl Rng, depth: usize, full: bool, out: &mut Vec<Node>) {
+fn build(rng: &mut impl Rng, depth: usize, full: bool, nf: usize, out: &mut Vec<Node>) {
     let pick_terminal = depth <= 1 || (!full && rng.gen_bool(0.3));
-    let n = if pick_terminal { terminal(rng) } else { function(rng) };
+    let n = if pick_terminal { terminal(rng, nf) } else { function(rng) };
     out.push(n);
     for _ in 0..n.arity() {
-        build(rng, depth - 1, full, out);
+        build(rng, depth - 1, full, nf, out);
     }
 }
 
-pub fn random_tree(rng: &mut impl Rng, depth: usize, full: bool) -> Tree {
+pub fn random_tree(rng: &mut impl Rng, depth: usize, full: bool, n_features: usize) -> Tree {
     let mut nodes = Vec::new();
-    build(rng, depth, full, &mut nodes);
+    build(rng, depth, full, n_features, &mut nodes);
     Tree { nodes }
 }
 
@@ -42,7 +49,7 @@ pub fn init_population(rng: &mut impl Rng, n: usize, min_depth: usize, max_depth
     while pop.len() < n {
         let mut depth = min_depth + pop.len() % (max_depth - min_depth + 1);
         loop {
-            let t = random_tree(rng, depth, pop.len() % 2 == 0);
+            let t = random_tree(rng, depth, pop.len() % 2 == 0, limits.n_features);
             if within(&t, limits) {
                 pop.push(t);
                 break;
@@ -95,13 +102,13 @@ pub fn mutate(rng: &mut impl Rng, a: &Tree, limits: Limits) -> Tree {
         let p = rng.gen_range(0..a.len());
         let child = if rng.gen_bool(0.5) {
             let depth = rng.gen_range(1..=4);
-            let sub = random_tree(rng, depth, false);
+            let sub = random_tree(rng, depth, false, limits.n_features);
             splice(a, p, a.subtree_end(p), &sub.nodes)
         } else {
             let mut t = a.clone();
             t.nodes[p] = match t.nodes[p] {
                 Node::Const(c) => Node::Const(c + rng.gen_range(-0.2..0.2)),
-                Node::Feat(_) => terminal(rng),
+                Node::Feat(_) => terminal(rng, limits.n_features),
                 Node::Neg => Node::Neg,
                 Node::IfGt => Node::IfGt,
                 _ => loop {
@@ -133,7 +140,7 @@ mod tests {
     #[test]
     fn variation_keeps_trees_valid_and_within_limits() {
         let mut rng = ChaCha8Rng::seed_from_u64(1);
-        let limits = Limits { max_size: 60, max_depth: 10 };
+        let limits = Limits { max_size: 60, max_depth: 10, n_features: features::N };
         let mut pop = init_population(&mut rng, 50, 2, 6, limits);
         for _ in 0..2000 {
             let a = &pop[rng.gen_range(0..pop.len())];

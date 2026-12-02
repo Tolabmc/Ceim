@@ -36,6 +36,8 @@ pub struct RunResult {
     pub champion: Tree,
     pub hands_used: u64,
     pub generations: usize,
+    /// Champion's mean points over every training hand (compare with held-out to measure overfitting).
+    pub champion_train: f32,
 }
 
 struct Evaluator<'a> {
@@ -44,6 +46,7 @@ struct Evaluator<'a> {
     stochastic: bool,
     /// Outcomes per tree hash, indexed by hand id. Only valid while cases are deterministic.
     cache: HashMap<u64, Vec<Option<Outcome>>>,
+    hof: Vec<Tree>,
 }
 
 impl Evaluator<'_> {
@@ -60,14 +63,14 @@ impl Evaluator<'_> {
                 uniques.push((h, t, cached.unwrap_or_else(|| vec![None; n_hands]), rng.r#gen()));
             }
         }
-        let (params, pool) = (self.params, &self.pool);
+        let (params, pool, hof) = (self.params, &self.pool, &self.hof[..]);
         let played: u64 = uniques
             .par_iter_mut()
             .map(|(_, tree, outcomes, salt)| {
                 let mut n = 0;
                 for &h in &hands {
                     if outcomes[h as usize].is_none() {
-                        outcomes[h as usize] = Some(play_outcome(params, pool, tree, h, *salt));
+                        outcomes[h as usize] = Some(play_outcome(params, pool, hof, tree, h, *salt));
                         n += 1;
                     }
                 }
@@ -89,11 +92,22 @@ impl Evaluator<'_> {
     }
 }
 
-fn play_outcome(params: &Params, pool: &Pool, tree: &Tree, hand: HandId, salt: u64) -> Outcome {
+fn play_outcome(params: &Params, pool: &Pool, hof: &[Tree], tree: &Tree, hand: HandId, salt: u64) -> Outcome {
     let deal = &pool.deals[(hand / 4) as usize];
     let seat = (hand % 4) as usize;
     let mut agent = GpAgent { tree };
-    let mut opps = make_opponents(&params.opponents, salt);
+    let d = (hand / 4) as usize;
+    let table = if params.extra_tables.is_empty() || d % (params.extra_tables.len() + 1) == 0 {
+        &params.opponents
+    } else {
+        &params.extra_tables[d % (params.extra_tables.len() + 1) - 1]
+    };
+    let mut opps: crate::eval::Opponents<'_> = make_opponents(table, salt);
+    if !hof.is_empty() {
+        if let Some(j) = table.iter().position(|&k| k == crate::agents::OppKind::Random) {
+            opps[j] = Box::new(GpAgent { tree: &hof[d % hof.len()] });
+        }
+    }
     let r = play_seated(deal, &params.rules, seat, &mut agent as &mut dyn Policy, &mut opps);
     let mut tricks = [0u8; 5];
     for (k, t) in tricks.iter_mut().enumerate() {
@@ -141,6 +155,7 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
         pool: Pool::new(arm.case, deals_from(mix(seed, TRAIN_TAG), params.pool_size)),
         stochastic: arm.stochastic,
         cache: HashMap::new(),
+        hof: Vec::new(),
     };
     let mut informed = Informed::new(ev.pool.cases.len());
     let validation_step = params.budget_hands / params.validation_points.max(1) as u64;
@@ -180,6 +195,13 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
         hands_used += used;
         let means: Vec<f32> = m.iter().map(|r| mean(r)).collect();
         let best = (0..pop.len()).max_by(|&a, &b| means[a].total_cmp(&means[b])).unwrap();
+        if params.hof_interval > 0 && generation % params.hof_interval == params.hof_interval - 1 {
+            if ev.hof.len() == params.hof_size {
+                ev.hof.remove(0);
+            }
+            ev.hof.push(pop[best].clone());
+            ev.cache.clear();
+        }
 
         let validation_score = (hands_used >= next_validation).then(|| {
             while next_validation <= hands_used {
@@ -236,10 +258,10 @@ pub fn run(params: &Params, arm: &Arm, seed: u64, validation: &[Deal]) -> RunRes
     let all_hands: Vec<HandId> = (0..ev.pool.n_hands() as u32).collect();
     let champion_scores: Vec<f32> = pop
         .par_iter()
-        .map(|t| mean(&all_hands.iter().map(|&h| play_outcome(params, &ev.pool, t, h, 0).points as f32).collect::<Vec<_>>()))
+        .map(|t| mean(&all_hands.iter().map(|&h| play_outcome(params, &ev.pool, &ev.hof, t, h, 0).points as f32).collect::<Vec<_>>()))
         .collect();
     let champ = (0..pop.len()).max_by(|&a, &b| champion_scores[a].total_cmp(&champion_scores[b])).unwrap();
-    RunResult { rows, champion: pop[champ].clone(), hands_used, generations: generation }
+    RunResult { rows, champion: pop[champ].clone(), hands_used, generations: generation, champion_train: champion_scores[champ] }
 }
 
 pub fn validation_eval(params: &Params, tree: &Tree, deals: &[Deal]) -> Score {

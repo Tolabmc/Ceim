@@ -1,5 +1,7 @@
 //! Hand-written baseline players. All are deterministic given (deal, seat, salt).
 
+pub mod search;
+
 use crate::engine::card::*;
 use crate::engine::{Obs, Policy, mix};
 use rand::{Rng, SeedableRng};
@@ -50,6 +52,7 @@ fn cheapest_winner(obs: &Obs, legal: CardSet) -> Option<Card> {
     iter(legal).filter(|&c| obs.would_win(c)).min_by_key(|&c| value(c, obs.trump))
 }
 
+#[derive(Clone)]
 pub struct RandomAgent {
     salt: u64,
     rng: ChaCha8Rng,

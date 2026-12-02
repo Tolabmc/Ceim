@@ -1,0 +1,37 @@
+# Plateau investigation, step 1: the light-run settings with 10 seeds and twice the budget.
+name = "baseline"
+seeds = 10
+
+[params]
+pop_size = 200
+pool_size = 200
+budget_hands = 60000000
+tournament_size = 7
+p_crossover = 0.9
+elitism = 1
+limits = { max_size = 100, max_depth = 12 }
+init_min_depth = 2
+init_max_depth = 5
+opponents = ["greedy", "expert", "random"]
+pool_refresh = 0
+informed_rho = 0.05
+informed_interval = 5
+validation_deals = 500
+validation_points = 30
+heldout_deals = 2000
+
+[[arm]]
+name = "A2-B2-ds-tournament-10"
+groups = ["baseline"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+
+[[arm]]
+name = "A2-B5-ds-lexicase-10"
+groups = ["baseline"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1

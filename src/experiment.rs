@@ -16,7 +16,7 @@ use std::time::Instant;
 const VALIDATION_SEED: u64 = 0x7A11_DA7E;
 const HELDOUT_SEED: u64 = 0x4E1D_0047;
 
-pub fn run_experiment(exp: &Experiment, out: &Path, only: Option<&str>) -> Result<()> {
+pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params], out: &Path, only: Option<&str>) -> Result<()> {
     let dir = out.join(&exp.name);
     fs::create_dir_all(&dir)?;
     let p = &exp.params;
@@ -37,13 +37,14 @@ pub fn run_experiment(exp: &Experiment, out: &Path, only: Option<&str>) -> Resul
 
     let summary = Mutex::new(csv::Writer::from_path(dir.join("summary.csv"))?);
     summary.lock().unwrap().write_record([
-        "arm", "groups", "seed", "table", "mean_points", "win_rate", "hands_used", "generations", "champion_size",
+        "arm", "groups", "seed", "table", "mean_points", "win_rate", "hands_used", "generations", "champion_size", "champion_train",
     ])?;
     let started = Instant::now();
     let done = Mutex::new(0usize);
 
     jobs.par_iter().try_for_each(|&(ai, seed)| -> Result<()> {
         let arm = &exp.arms[ai];
+        let p = &arm_params[ai];
         let t0 = Instant::now();
         let result = run(p, arm, seed, &validation);
         let run_dir = dir.join(&arm.name).join(format!("seed{seed}"));
@@ -74,6 +75,7 @@ pub fn run_experiment(exp: &Experiment, out: &Path, only: Option<&str>) -> Resul
                     result.hands_used.to_string(),
                     result.generations.to_string(),
                     result.champion.len().to_string(),
+                    format!("{:.4}", result.champion_train),
                 ])?;
             }
             w.flush()?;
@@ -165,4 +167,41 @@ pub fn gauntlet(deals: usize, rules: &crate::engine::Rules) -> Vec<(OppKind, Str
         }
     }
     out
+}
+
+/// Headroom probe: how many points per hand are available above the hand-written players.
+/// Reports expert, the perfect-information best response (an upper bound) and PIMC (a fair search player).
+pub fn headroom(n_deals: usize, samples: usize, rules: &crate::engine::Rules) {
+    use crate::agents::search::{Pimc, clairvoyant_points};
+    let deals = deals_from(HELDOUT_SEED, n_deals);
+    let tables = [
+        ("train_mix", [OppKind::Greedy, OppKind::Expert, OppKind::Random]),
+        ("expert", [OppKind::Expert; 3]),
+        ("greedy", [OppKind::Greedy; 3]),
+    ];
+    println!("{n_deals} held-out duplicate deals ({} hands per cell), PIMC with {samples} samples\n", n_deals * 4);
+    println!("{:<10} {:>8} {:>12} {:>8} {:>8}", "table", "expert", "clairvoyant", "pimc", "pimc_se");
+    for (name, kinds) in tables {
+        let expert = duplicate_eval(|| OppKind::Expert.make(0), &kinds, &deals, rules).mean_points;
+        let clair: u64 = deals
+            .par_iter()
+            .map(|d| (0..4).map(|s| clairvoyant_points(d, rules, s, &kinds, 0) as u64).sum::<u64>())
+            .sum();
+        let pimc: Vec<f64> = deals
+            .par_iter()
+            .flat_map_iter(|d| {
+                (0..4)
+                    .map(|seat| {
+                        let mut p = Pimc::new(kinds, samples, 0x5EA7);
+                        let mut opps = crate::eval::make_opponents(&kinds, 0);
+                        crate::eval::play_seated(d, rules, seat, &mut p, &mut opps).points[seat] as f64
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let n = pimc.len() as f64;
+        let m = pimc.iter().sum::<f64>() / n;
+        let se = (pimc.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() / n.sqrt();
+        println!("{:<10} {:>8.3} {:>12.3} {:>8.3} {:>8.3}", name, expert, clair as f64 / (n_deals * 4) as f64, m, se);
+    }
 }
