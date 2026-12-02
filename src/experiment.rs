@@ -37,7 +37,7 @@ pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params
 
     let summary = Mutex::new(csv::Writer::from_path(dir.join("summary.csv"))?);
     summary.lock().unwrap().write_record([
-        "arm", "groups", "seed", "table", "mean_points", "win_rate", "hands_used", "generations", "champion_size", "champion_train",
+        "arm", "groups", "seed", "table", "mean_points", "win_rate", "hands_used", "generations", "champion_size", "champion_train", "seat0", "seat1", "seat2", "seat3",
     ])?;
     let started = Instant::now();
     let done = Mutex::new(0usize);
@@ -53,12 +53,21 @@ pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params
         fs::write(run_dir.join("champion.txt"), result.champion.to_sexp() + "\n")?;
 
         let mut finals = csv::Writer::from_path(run_dir.join("final.csv"))?;
-        finals.write_record(["table", "mean_points", "win_rate", "hands"])?;
+        finals.write_record(["table", "mean_points", "win_rate", "hands", "seat0", "seat1", "seat2", "seat3"])?;
         let mut rows = Vec::new();
         for (name, kinds) in &tables {
             let tree = &result.champion;
             let s = duplicate_eval(|| Box::new(GpAgent { tree }), kinds, &heldout, &p.rules);
-            finals.write_record([name.clone(), fmt(s.mean_points), fmt(s.win_rate), s.hands.to_string()])?;
+            finals.write_record([
+                name.clone(),
+                fmt(s.mean_points),
+                fmt(s.win_rate),
+                s.hands.to_string(),
+                fmt(s.per_seat[0]),
+                fmt(s.per_seat[1]),
+                fmt(s.per_seat[2]),
+                fmt(s.per_seat[3]),
+            ])?;
             rows.push((name.clone(), s));
         }
         finals.flush()?;
@@ -76,6 +85,10 @@ pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params
                     result.generations.to_string(),
                     result.champion.len().to_string(),
                     format!("{:.4}", result.champion_train),
+                    fmt(s.per_seat[0]),
+                    fmt(s.per_seat[1]),
+                    fmt(s.per_seat[2]),
+                    fmt(s.per_seat[3]),
                 ])?;
             }
             w.flush()?;
@@ -150,11 +163,20 @@ fn write_gens(path: &Path, r: &RunResult) -> Result<()> {
 /// Reference scores of each hand-written player on the held-out deals.
 fn write_baselines(path: &Path, tables: &[(String, [OppKind; 3])], deals: &[crate::engine::Deal], exp: &Experiment) -> Result<()> {
     let mut w = csv::Writer::from_path(path).context("writing baselines")?;
-    w.write_record(["subject", "table", "mean_points", "win_rate"])?;
+    w.write_record(["subject", "table", "mean_points", "win_rate", "seat0", "seat1", "seat2", "seat3"])?;
     for subject in OppKind::ALL {
         for (name, kinds) in tables {
             let s = duplicate_eval(|| subject.make(0), kinds, deals, &exp.params.rules);
-            w.write_record([subject.name().to_string(), name.clone(), fmt(s.mean_points), fmt(s.win_rate)])?;
+            w.write_record([
+                subject.name().to_string(),
+                name.clone(),
+                fmt(s.mean_points),
+                fmt(s.win_rate),
+                fmt(s.per_seat[0]),
+                fmt(s.per_seat[1]),
+                fmt(s.per_seat[2]),
+                fmt(s.per_seat[3]),
+            ])?;
         }
     }
     w.flush()?;
@@ -174,38 +196,64 @@ pub fn gauntlet(deals: usize, rules: &crate::engine::Rules) -> Vec<(OppKind, Str
 }
 
 /// Headroom probe: how many points per hand are available above the hand-written players.
-/// Reports expert, the perfect-information best response (an upper bound) and PIMC (a fair search player).
-pub fn headroom(n_deals: usize, samples: usize, rules: &crate::engine::Rules) {
+/// Scores greedy, expert, PIMC (a fair search player) and the perfect-information best response (an
+/// upper bound) on the same held-out deals, overall and by seat, and writes `headroom.csv` to `out`.
+pub fn headroom(n_deals: usize, samples: usize, rules: &crate::engine::Rules, out: &Path) -> Result<()> {
     use crate::agents::search::{Pimc, clairvoyant_points};
+    use crate::eval::{make_opponents, play_seated};
     let deals = deals_from(HELDOUT_SEED, n_deals);
     let tables = [
         ("train_mix", [OppKind::Greedy, OppKind::Expert, OppKind::Random]),
         ("expert", [OppKind::Expert; 3]),
         ("greedy", [OppKind::Greedy; 3]),
     ];
-    println!("{n_deals} held-out duplicate deals ({} hands per cell), PIMC with {samples} samples\n", n_deals * 4);
-    println!("{:<10} {:>8} {:>12} {:>8} {:>8}", "table", "expert", "clairvoyant", "pimc", "pimc_se");
+    fs::create_dir_all(out)?;
+    let mut w = csv::Writer::from_path(out.join("headroom.csv"))?;
+    w.write_record(["table", "player", "mean_points", "se", "diff_vs_expert", "diff_se", "seat0", "seat1", "seat2", "seat3"])?;
+    println!("{n_deals} held-out duplicate deals ({} hands per cell), PIMC with {samples} samples", n_deals * 4);
     for (name, kinds) in tables {
-        let expert = duplicate_eval(|| OppKind::Expert.make(0), &kinds, &deals, rules).mean_points;
-        let clair: u64 = deals
-            .par_iter()
-            .map(|d| (0..4).map(|s| clairvoyant_points(d, rules, s, &kinds, 0) as u64).sum::<u64>())
-            .sum();
-        let pimc: Vec<f64> = deals
+        // points[player][deal * 4 + seat]
+        let per_hand: Vec<[f64; 4]> = deals
             .par_iter()
             .flat_map_iter(|d| {
                 (0..4)
                     .map(|seat| {
+                        let mut row = [0.0; 4];
+                        for (i, kind) in [OppKind::Greedy, OppKind::Expert].iter().enumerate() {
+                            let mut p = kind.make(0);
+                            let mut opps = make_opponents(&kinds, 0);
+                            row[i] = play_seated(d, rules, seat, p.as_mut(), &mut opps).points[seat] as f64;
+                        }
                         let mut p = Pimc::new(kinds, samples, 0x5EA7);
-                        let mut opps = crate::eval::make_opponents(&kinds, 0);
-                        crate::eval::play_seated(d, rules, seat, &mut p, &mut opps).points[seat] as f64
+                        let mut opps = make_opponents(&kinds, 0);
+                        row[2] = play_seated(d, rules, seat, &mut p, &mut opps).points[seat] as f64;
+                        row[3] = clairvoyant_points(d, rules, seat, &kinds, 0) as f64;
+                        row
                     })
                     .collect::<Vec<_>>()
             })
             .collect();
-        let n = pimc.len() as f64;
-        let m = pimc.iter().sum::<f64>() / n;
-        let se = (pimc.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() / n.sqrt();
-        println!("{:<10} {:>8.3} {:>12.3} {:>8.3} {:>8.3}", name, expert, clair as f64 / (n_deals * 4) as f64, m, se);
+        println!("\nvs {name}: {:<12} {:>7} {:>6} {:>9} {:>6} {:>7} {:>7} {:>7} {:>7}", "player", "mean", "se", "-expert", "se", "seat0", "seat1", "seat2", "seat3");
+        for (i, player) in ["greedy", "expert", "pimc", "clairvoyant"].iter().enumerate() {
+            let x: Vec<f64> = per_hand.iter().map(|r| r[i]).collect();
+            let d: Vec<f64> = per_hand.iter().map(|r| r[i] - r[1]).collect();
+            let (m, se) = mean_se(&x);
+            let (dm, dse) = mean_se(&d);
+            let seats: Vec<f64> = (0..4).map(|s| x.iter().skip(s).step_by(4).sum::<f64>() / n_deals as f64).collect();
+            println!(
+                "{:<20} {:>7.3} {:>6.3} {:>+9.3} {:>6.3} {:>7.3} {:>7.3} {:>7.3} {:>7.3}",
+                player, m, se, dm, dse, seats[0], seats[1], seats[2], seats[3]
+            );
+            w.write_record([name.to_string(), player.to_string(), fmt(m), fmt(se), fmt(dm), fmt(dse), fmt(seats[0]), fmt(seats[1]), fmt(seats[2]), fmt(seats[3])])?;
+        }
     }
+    w.flush()?;
+    Ok(())
+}
+
+fn mean_se(x: &[f64]) -> (f64, f64) {
+    let n = x.len() as f64;
+    let m = x.iter().sum::<f64>() / n;
+    let var = x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (n - 1.0);
+    (m, (var / n).sqrt())
 }

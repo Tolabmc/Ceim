@@ -1,4 +1,5 @@
-# Plateau investigation, step 3: accurate elitism (elite ratchet) and growing samples, then combinations.
+# Plateau investigation, step 3: a selection-method x change factorial. Every change is applied to both
+# down-sampled tournament (T) and down-sampled lexicase (L), the research question's two methods.
 # Control: baseline/A2-B2-ds-tournament-10 and baseline/A2-B5-ds-lexicase-10 (same seeds and settings).
 name = "round3"
 seeds = 10
@@ -23,50 +24,76 @@ heldout_deals = 2000
 
 # Elites must beat the current elite on a fixed set of 1000 duplicate deals (4000 hands) to replace it.
 [[arm]]
-name = "ratchet"
-groups = ["round3"]
+name = "T-ratchet"
+groups = ["round3", "ratchet"]
 case = "duplicate"
 selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000 }
+
+[[arm]]
+name = "L-ratchet"
+groups = ["round3", "ratchet"]
+case = "duplicate"
+selection = "lexicase"
 downsample = "random"
 rate = 0.1
 params = { elite_candidates = 3, elite_deals = 1000 }
 
 # Ratchet, and the down-sample grows from 10% to 50% of the pool over the run.
 [[arm]]
-name = "ratchet-growing-sample"
-groups = ["round3"]
+name = "T-ratchet-growing-sample"
+groups = ["round3", "ratchet-growing-sample"]
 case = "duplicate"
 selection = "tournament"
 downsample = "random"
 rate = 0.1
 params = { elite_candidates = 3, elite_deals = 1000, rate_end = 0.5 }
 
-# Ratchet with the two round-2 changes that helped: fresh deals and more mutation.
 [[arm]]
-name = "ratchet-fresh-mutation"
-groups = ["round3"]
+name = "L-ratchet-growing-sample"
+groups = ["round3", "ratchet-growing-sample"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, rate_end = 0.5 }
+
+# Ratchet with the two round-2 changes that helped: fresh deals every generation and p_crossover 0.5.
+[[arm]]
+name = "T-ratchet-fresh-mutation"
+groups = ["round3", "ratchet-fresh-mutation"]
 case = "duplicate"
 selection = "tournament"
 downsample = "random"
 rate = 0.1
 params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5 }
 
-# As above, plus the extended features (retest of the representation once selection is accurate).
 [[arm]]
-name = "ratchet-fresh-mutation-features"
-groups = ["round3"]
+name = "L-ratchet-fresh-mutation"
+groups = ["round3", "ratchet-fresh-mutation"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5 }
+
+# As above, plus the 8 extended features (retest of the representation once selection is accurate).
+[[arm]]
+name = "T-ratchet-fresh-mutation-features"
+groups = ["round3", "ratchet-fresh-mutation-features"]
 case = "duplicate"
 selection = "tournament"
 downsample = "random"
 rate = 0.1
 params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, limits = { max_size = 100, max_depth = 12, n_features = 24 } }
 
-# The ratchet applied to down-sampled lexicase, so the selection comparison stays fair.
 [[arm]]
-name = "lexicase-ratchet"
-groups = ["round3"]
+name = "L-ratchet-fresh-mutation-features"
+groups = ["round3", "ratchet-fresh-mutation-features"]
 case = "duplicate"
 selection = "lexicase"
 downsample = "random"
 rate = 0.1
-params = { elite_candidates = 3, elite_deals = 1000 }
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5, limits = { max_size = 100, max_depth = 12, n_features = 24 } }
