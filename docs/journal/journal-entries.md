@@ -176,3 +176,40 @@ The evolved agents play sensibly, but the gaps between selection methods were sm
 learning curves flattened well before the budget ran out. Before scaling up to 30 seeds we needed
 to know *why* the runs plateau, so that the full run would not just repeat the light run's limits
 at greater cost.
+
+---
+
+## Entry 6: Planning the scale-up: plateau investigation and headroom
+**30 November – 2 December 2026**
+
+Our first step in planning the full run was to check whether the plateau is a ceiling of the
+game or a limit of our setup. We built two reference players: a **clairvoyant best response** (sees every card; an upper bound, not a fair
+player) and a **PIMC** player (samples hidden hands consistent with what it has seen). On the
+training mix over 20,000 deals: greedy 7.55, expert 7.86, PIMC 8.39, clairvoyant 10.49. Our
+agents at around 8.15 had closed about half the gap between expert and PIMC, so there was room to
+improve.
+
+We then ran pilot rounds of 10 seeds each, comparing every change against the same-seed baseline:
+
+- **Round 1 (baseline):** light settings at twice the budget, for down-sampled tournament and
+  down-sampled lexicase.
+- **Round 2:** one change at a time on down-sampled tournament: fresh deals every generation,
+  8 extra card features, more mutation (p_crossover 0.5), multiple training tables, and a hall
+  of fame of recent champions as opponents. Fresh deals and more mutation helped.
+- **Round 3:** a tournament × lexicase factorial with an **elite ratchet** (a new elite must beat
+  the current one on a fixed set of 1,000 duplicate deals). Ratchet + fresh deals + mutation was
+  best for both methods (tournament 8.24, lexicase 8.25).
+- **Round 4:** variations on that setting. Removing the ratchet hurt lexicase (8.09). Mostly
+  mutation, a larger population and a larger size cap made no clear difference. Three times the
+  budget gave the best single result (tournament 8.29).
+
+Together the pilot rounds told us which two settings to scale up: the original selection arms,
+and the improved setting from round 3. We also added exact champion files, an s-expression parser and a `rescore` command, so every
+champion can be re-evaluated on the same 20,000 held-out deals.
+
+**Papers read**
+- *Selected:* Rosin & Belew (1997), "New Methods for Competitive Coevolution", *Evolutionary
+  Computation* 5(1). Hall-of-fame opponents (round 2).
+- *Selected:* Poli, Langdon & McPhee (2008), *A Field Guide to Genetic Programming*. Guidance on
+  crossover versus mutation balance, size limits and bloat (rounds 2 and 4).
+- *Revisited:* Ginsberg (2001) and Long et al. (2010) when implementing the PIMC reference player.
