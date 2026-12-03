@@ -1,0 +1,41 @@
+# Confirmatory run (docs/plateau/analysis-plan.md): the improved setting, seeds 10-29.
+# Seeds 0-9 are round 3's arms of the same names (identical settings).
+name = "confirm-improved"
+seeds = 20
+first_seed = 10
+
+[params]
+pop_size = 200
+pool_size = 200
+budget_hands = 60000000
+tournament_size = 7
+p_crossover = 0.9
+elitism = 1
+limits = { max_size = 100, max_depth = 12 }
+init_min_depth = 2
+init_max_depth = 5
+opponents = ["greedy", "expert", "random"]
+pool_refresh = 0
+informed_rho = 0.05
+informed_interval = 5
+validation_deals = 500
+validation_points = 30
+heldout_deals = 2000
+
+[[arm]]
+name = "T-ratchet-fresh-mutation"
+groups = ["confirm"]
+case = "duplicate"
+selection = "tournament"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5 }
+
+[[arm]]
+name = "L-ratchet-fresh-mutation"
+groups = ["confirm"]
+case = "duplicate"
+selection = "lexicase"
+downsample = "random"
+rate = 0.1
+params = { elite_candidates = 3, elite_deals = 1000, pool_refresh = 1, p_crossover = 0.5 }
