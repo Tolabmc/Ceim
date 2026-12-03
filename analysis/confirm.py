@@ -32,8 +32,8 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.weightstats import ttost_ind
 
-# Reference levels (points per hand vs the training mix, 2,000 held-out deals; PIMC at 256 worlds).
-REFS = {"train_mix": {"expert": 7.86, "PIMC": 8.48}, "expert": {"expert": 7.50, "PIMC": 8.06}}
+# Reference levels on the same 20,000 held-out deals (`ceim headroom --deals 20000 --samples 50`).
+REFS = {"train_mix": {"expert": 7.864, "PIMC": 8.404}, "expert": {"expert": 7.500, "PIMC": 8.046}, "greedy": {"expert": 7.773, "PIMC": 8.441}}
 TOUR = ["#0072B2", "#56B4E9", "#1f4e79"]
 LEX = ["#E69F00", "#D55E00", "#CC79A7"]
 GRID = "#e4e3df"
@@ -209,10 +209,12 @@ def main():
     ax.set_yticks(range(len(res)))
     ax.set_yticklabels([f"{r.pair} / {r.table}" + (" *" if r.primary else "") for r in res.itertuples()], fontsize=7)
     ax.invert_yaxis()
-    ax.set_xlabel(f"Δ = tournament − lexicase (points per hand); thick 90% CI, thin 95% CI; band ±{a.margin}")
+    ax.set_xlabel("Δ = tournament − lexicase (points per hand)")
+    ax.set_title(f"Thick: 90% CI (TOST), thin: 95% CI; shaded: equivalence margin ±{a.margin}; * primary", loc="left", fontsize=8)
     ax2.axvline(0.5, color="#8a8984", lw=0.8)
     ax2.set_xlim(0, 1)
-    ax2.set_xlabel("A12 = P(tournament champion beats lexicase champion), BCa 95% CI")
+    ax2.set_xlabel("A12 (BCa 95% CI)")
+    ax2.set_title("P(tournament champion beats lexicase champion)", loc="left", fontsize=8)
     fig.tight_layout()
     fig.savefig(out / "forest.png", dpi=160)
 

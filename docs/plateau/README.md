@@ -1,6 +1,6 @@
 # Investigating the early plateau
 
-Status: 3 December 2026. Branch `claude/project-thread-ihxwfe` (built on `fred/probe`).
+Status: 3 December 2026 (complete). Branch `claude/project-thread-ihxwfe` (built on `fred/probe`).
 Figures and tables are in `docs/figures/plateau/`. The statistical plan follows the project research report
 *Evaluating and presenting GP seed results*, and the confirmatory test was fixed in advance in
 [`analysis-plan.md`](analysis-plan.md).
@@ -26,7 +26,11 @@ confirmatory run. A hand shares 30 points between four players, so an average pl
    Fresh deals without the ratchet hurt lexicase (8.09).
 5. **The plateau moves up but does not go away.** Tripling the budget adds about +0.05 for tournament
    and nothing for lexicase; curves are flat from about 25M hands to 180M.
-6. **Tournament vs lexicase:** see [the confirmatory result](#confirmatory-result-30-seeds).
+6. **Confirmatory result (30 seeds, 20,000 held-out deals, pre-registered):** the fix helps both methods
+   significantly (tournament +0.07, lexicase +0.11 points per hand, Holm p < 0.001). Tournament vs
+   lexicase is **inconclusive** under the original setting (tournament +0.046, 95% CI [+0.001, +0.090],
+   Holm p = 0.09) and **practically equivalent** under the improved setting (+0.007, 90% CI
+   [−0.017, +0.031], inside the ±0.05 margin, TOST p = 0.002).
 
 ## How to read the evidence
 
@@ -96,7 +100,7 @@ a different, lucky individual each time, and lexicase (which picks parents by si
 exposed to this. Re-scoring the top three on a fixed 1,000-deal set each generation fixes it, at the cost of about
 40% fewer generations within the same hand budget.
 
-R closes about 62% of the expert-to-PIMC gap against the training mix (champion − expert +0.38, from
+In the pilot (2,000 deals, PIMC at 256 samples as reference), R closes about 62% of the expert-to-PIMC gap against the training mix (champion − expert +0.38, from
 +0.28), and about 35–45% against three experts.
 
 ![Pilot effects](../figures/plateau/pilot_effects.png)
@@ -120,7 +124,68 @@ GP's largest shortfall against PIMC is in seat 0, leading the first trick (−0.
 
 ## Confirmatory result (30 seeds)
 
-To be filled in from `analysis/confirm.py` once the 30-seed runs and the 20,000-deal re-scoring finish.
+Run exactly as fixed in [`analysis-plan.md`](analysis-plan.md) (committed before seeds 10–29 ran).
+Seeds 0–29 per arm; seeds 0–9 were inspected during the pilot. The original arms' seeds 0–9 were rerun
+and reproduced the pilot bit-for-bit. Every champion is scored on the same 20,000 held-out deals from all
+four seats; reference players on the same deals: expert 7.86 and PIMC (50 samples) 8.40 against the
+training mix, 7.50 and 8.05 against three experts. How champions are chosen: the original arms take the
+final population's best on all 200 training deals; the improved arms take the ratchet's elite (best on
+its fixed 1,000-deal set). Held-out deals never influence either choice.
+
+### Primary family: tournament − lexicase, training-mix table (Holm over the two contrasts)
+
+| Setting | Tournament | Lexicase | Δ [95% CI] | 90% CI | p (perm.) | Holm p | TOST p (±0.05) | A12 [BCa 95%] | Outcome |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Original | 8.178 | 8.132 | +0.046 [+0.001, +0.090] | [+0.009, +0.083] | 0.046 | 0.092 | 0.42 | 0.66 [0.50, 0.79] | inconclusive |
+| Improved (R) | 8.251 | 8.244 | +0.007 [−0.021, +0.036] | [−0.017, +0.031] | 0.61 | 0.61 | 0.002 | 0.55 [0.40, 0.69] | **equivalent** |
+
+Minimum detectable difference at 80% power: 0.062 (original), 0.040 (improved). Seed correlation
+between the arms is weak (−0.35 and −0.18), so, as planned, the unpaired analysis is primary.
+
+- **Original setting:** no difference can be claimed after Holm, and equivalence is not shown: the
+  data allow tournament to be anywhere from level to about 0.09 points per hand better. The secondary
+  3×-expert table points the same way (+0.079 [+0.020, +0.138], unadjusted).
+- **Improved setting:** the 90% interval lies inside ±0.05, so the two selection methods are
+  practically equivalent at the pre-registered margin. A looser ±0.10 margin would also be met.
+  This matches Geiger et al. (2025), who found down-sampled tournament selection matched ε-lexicase on
+  symbolic regression.
+
+![Every seed](../figures/plateau/confirm/strip.png)
+
+![Forest plot](../figures/plateau/confirm/forest.png)
+
+### Second family: did the fix help? (improved − original, Holm over the two)
+
+| Selection | vs training mix: Δ [95% CI] | Holm p | A12 [BCa 95%] | vs 3× expert: Δ [95% CI] |
+| --- | --- | --- | --- | --- |
+| Tournament | +0.074 [+0.031, +0.116] | 0.0008 | 0.73 [0.59, 0.85] | +0.076 [+0.022, +0.129] |
+| Lexicase | +0.112 [+0.081, +0.143] | < 0.0001 | 0.91 [0.79, 0.96] | +0.172 [+0.124, +0.221] |
+
+The fix also makes runs more reliable: the seed-to-seed SD falls from 0.099 to 0.061 (tournament) and
+0.069 to 0.050 (lexicase), and every improved champion beats the expert at a table of three experts
+(original: 83% of tournament and 63% of lexicase champions).
+
+### Strength relative to the reference players
+
+| Setting | Champion − expert, vs training mix | Share of expert→PIMC gap closed | Champion − expert, vs 3× expert | Share closed |
+| --- | --- | --- | --- | --- |
+| Original, tournament | +0.31 | 58% | +0.14 | 25% |
+| Original, lexicase | +0.27 | 50% | +0.06 | 11% |
+| Improved, tournament | +0.39 | 72% | +0.21 | 39% |
+| Improved, lexicase | +0.38 | 70% | +0.23 | 42% |
+
+Paired standard errors of each champion's difference from the expert are about 0.010–0.011 at 20,000 deals,
+so the spread between seeds is real, not measurement noise. PIMC here uses 50 samples; at 256 samples it
+is about 0.08 stronger, which would lower every "share closed" by about 8 percentage points.
+
+### By seat (descriptive)
+
+![Per seat](../figures/plateau/confirm/seats.png)
+
+Against the training mix, the improved champions gain about 0.06–0.13 over the original ones in
+every seat. Against three experts the biggest change is the dealer seat for lexicase (−0.27 → +0.03
+relative to the expert). The largest remaining shortfall against PIMC is in seat 0, leading the first
+trick (about −0.3 against the mix and −0.55 against three experts), then the dealer seat against experts.
 
 ## Reproduce
 
@@ -128,6 +193,7 @@ To be filled in from `analysis/confirm.py` once the 30-seed runs and the 20,000-
 cargo run --release -- headroom --deals 2000 --samples 50
 cargo run --release -- run experiments/plateau/baseline.toml      # then round2, round3, round4
 cargo run --release -- rescore results/round3                     # paired vs expert, per seat
+# confirmatory run: see analysis-plan.md; figures from analysis/confirm.py and analysis/seats.py
 uv run analysis/plateau.py results/plateau-analysis/round4 --ref baseline/A2-B2 results/baseline results/round3 results/round4
 uv run analysis/rounds.py results/plateau-analysis/pilot results/baseline results/round2 results/round3 results/round4
 ```
