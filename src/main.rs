@@ -57,6 +57,9 @@ enum Command {
         /// First seed to run (default 0, or the config's `first_seed`).
         #[arg(long)]
         first_seed: Option<u64>,
+        /// Skip runs already recorded in the experiment's summary.csv and append to it.
+        #[arg(long)]
+        resume: bool,
     },
     /// Headroom above the hand-written players: perfect-information bound and a PIMC search player.
     Headroom {
@@ -131,7 +134,7 @@ fn main() -> Result<()> {
                 println!("{:<10} {:<10} {:>12.3} {:>9.3}", subject.name(), table, s.mean_points, s.win_rate);
             }
         }
-        Command::Run { config, out, only, seeds, first_seed } => {
+        Command::Run { config, out, only, seeds, first_seed, resume } => {
             let text = std::fs::read_to_string(&config).with_context(|| format!("reading {}", config.display()))?;
             let (mut exp, arm_params) = evo::config::Experiment::parse(&text)?;
             if let Some(s) = seeds {
@@ -140,7 +143,7 @@ fn main() -> Result<()> {
             if let Some(f) = first_seed {
                 exp.first_seed = f;
             }
-            experiment::run_experiment(&exp, &arm_params, &out, only.as_deref())?;
+            experiment::run_experiment(&exp, &arm_params, &out, only.as_deref(), resume)?;
         }
         Command::Headroom { deals, samples, out } => experiment::headroom(deals, samples, &Rules::default(), &out)?,
         Command::Rescore { dir, deals } => experiment::rescore(&dir, deals, &Rules::default())?,
