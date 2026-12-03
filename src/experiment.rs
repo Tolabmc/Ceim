@@ -16,7 +16,7 @@ use std::time::Instant;
 const VALIDATION_SEED: u64 = 0x7A11_DA7E;
 const HELDOUT_SEED: u64 = 0x4E1D_0047;
 
-pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params], out: &Path, only: Option<&str>) -> Result<()> {
+pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params], out: &Path, only: Option<&str>, resume: bool) -> Result<()> {
     let dir = out.join(&exp.name);
     fs::create_dir_all(&dir)?;
     let p = &exp.params;
@@ -33,6 +33,27 @@ pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params
         .filter(|(_, a)| only.is_none_or(|o| a.name.contains(o)))
         .flat_map(|(i, _)| (exp.first_seed..exp.first_seed + exp.seeds).map(move |s| (i, s)))
         .collect();
+    // With --resume, runs already recorded in summary.csv (and with a final.csv) are skipped and new
+    // rows are appended, so an interrupted experiment can be completed.
+    let summary_path = dir.join("summary.csv");
+    let mut finished = std::collections::HashSet::new();
+    if resume && summary_path.exists() {
+        let mut r = csv::Reader::from_path(&summary_path)?;
+        for rec in r.records() {
+            let rec = rec?;
+            finished.insert((rec[0].to_string(), rec[2].parse::<u64>()?));
+        }
+    }
+    let jobs: Vec<(usize, u64)> = jobs
+        .into_iter()
+        .filter(|&(i, s)| {
+            let name = &exp.arms[i].name;
+            !(finished.contains(&(name.clone(), s)) && dir.join(name).join(format!("seed{s}")).join("final.csv").exists())
+        })
+        .collect();
+    if resume {
+        println!("resuming: {} runs already finished", finished.len());
+    }
     println!(
         "{} runs ({} arms x seeds {}..{}), budget {} hands each",
         jobs.len(),
@@ -42,10 +63,14 @@ pub fn run_experiment(exp: &Experiment, arm_params: &[crate::evo::config::Params
         p.budget_hands
     );
 
-    let summary = Mutex::new(csv::Writer::from_path(dir.join("summary.csv"))?);
-    summary.lock().unwrap().write_record([
-        "arm", "groups", "seed", "table", "mean_points", "win_rate", "hands_used", "generations", "champion_size", "champion_train", "seat0", "seat1", "seat2", "seat3",
-    ])?;
+    let appending = resume && summary_path.exists();
+    let file = fs::OpenOptions::new().create(true).append(appending).write(true).truncate(!appending).open(&summary_path)?;
+    let summary = Mutex::new(csv::WriterBuilder::new().has_headers(false).from_writer(file));
+    if !appending {
+        summary.lock().unwrap().write_record([
+            "arm", "groups", "seed", "table", "mean_points", "win_rate", "hands_used", "generations", "champion_size", "champion_train", "seat0", "seat1", "seat2", "seat3",
+        ])?;
+    }
     let started = Instant::now();
     let done = Mutex::new(0usize);
 
