@@ -132,6 +132,9 @@ def main():
     ap.add_argument("--table", default="train_mix")
     ap.add_argument("--secondary", default="expert,greedy")
     ap.add_argument("--margin", type=float, default=0.05)
+    ap.add_argument("--forest-pairs", help="comma-separated pair names for an extra forest plot with only those pairs")
+    ap.add_argument("--forest-name", default="forest_selected.png")
+    ap.add_argument("--forest-title", default=None)
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -196,27 +199,48 @@ def main():
     fig.savefig(out / "strip.png", dpi=160)
 
     # Forest plot of Δ = tournament − lexicase against the margin.
-    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10, 0.45 * len(res) + 1.4), gridspec_kw={"width_ratios": [2, 1]}, sharey=True)
-    for i, r in res.reset_index(drop=True).iterrows():
+    forest(res, out / "forest.png", a.margin)
+    if a.forest_pairs:
+        keep = a.forest_pairs.split(",")
+        forest(res[res.pair.isin(keep)], out / a.forest_name, a.margin, title=a.forest_title)
+
+
+TABLE_LABELS = {"train_mix": "vs training mix", "expert": "vs 3× expert", "greedy": "vs 3× greedy"}
+
+
+def forest(res, path, margin, title=None):
+    """Δ with 90% (thick) and 95% (thin) intervals against the equivalence band, plus A12."""
+    res = res.reset_index(drop=True)
+    single = res.pair.nunique() == 1
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10, 0.45 * len(res) + (2.0 if title else 1.4)), gridspec_kw={"width_ratios": [2, 1]}, sharey=True)
+    for i, r in res.iterrows():
         w = 2.6 if r.primary else 1.2
         ax.plot([r.ci95_low, r.ci95_high], [i, i], color="#0b0b0b", lw=0.9)
         ax.plot([r.ci90_low, r.ci90_high], [i, i], color="#0b0b0b", lw=w + 1.5)
         ax.plot([r.delta], [i], "o", color="#0072B2" if r.primary else "#8a8984", ms=5)
         ax2.plot([r.A12_low, r.A12_high], [i, i], color="#0b0b0b", lw=1)
         ax2.plot([r.A12], [i], "o", color="#0072B2" if r.primary else "#8a8984", ms=5)
-    ax.axvspan(-a.margin, a.margin, color="#1baf7a", alpha=0.12, lw=0)
+    ax.axvspan(-margin, margin, color="#1baf7a", alpha=0.12, lw=0)
     ax.axvline(0, color="#8a8984", lw=0.8)
     ax.set_yticks(range(len(res)))
-    ax.set_yticklabels([f"{r.pair} / {r.table}" + (" *" if r.primary else "") for r in res.itertuples()], fontsize=7)
-    ax.invert_yaxis()
+    if single:
+        labels = [TABLE_LABELS.get(r.table, r.table) + (" (primary)" if r.primary else "") for r in res.itertuples()]
+    else:
+        labels = [f"{r.pair} / {r.table}" + (" *" if r.primary else "") for r in res.itertuples()]
+    ax.set_yticklabels(labels, fontsize=8 if single else 7)
+    ax.set_ylim(len(res) - 0.5, -0.5)
     ax.set_xlabel("Δ = tournament − lexicase (points per hand)")
-    ax.set_title(f"Thick: 90% CI (TOST), thin: 95% CI; shaded: equivalence margin ±{a.margin}; * primary", loc="left", fontsize=8)
+    note = "" if single else "; * primary"
+    ax.set_title(f"Thick: 90% CI (TOST), thin: 95% CI; shaded: equivalence margin ±{margin}{note}", loc="left", fontsize=8)
     ax2.axvline(0.5, color="#8a8984", lw=0.8)
     ax2.set_xlim(0, 1)
     ax2.set_xlabel("A12 (BCa 95% CI)")
     ax2.set_title("P(tournament champion beats lexicase champion)", loc="left", fontsize=8)
+    if title:
+        fig.suptitle(title, x=0.01, ha="left", fontsize=10)
     fig.tight_layout()
-    fig.savefig(out / "forest.png", dpi=160)
+    fig.savefig(path, dpi=160)
+    plt.close(fig)
 
 
 if __name__ == "__main__":

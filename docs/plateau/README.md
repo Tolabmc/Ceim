@@ -154,6 +154,10 @@ between the arms is weak (−0.35 and −0.18), so, as planned, the unpaired ana
 
 ![Forest plot](../figures/plateau/confirm/forest.png)
 
+The final run alone (improved setting), for comparing the two selection methods:
+
+![Forest plot, final run only](../figures/plateau/confirm/forest_final.png)
+
 ### Second family: did the fix help? (improved − original, Holm over the two)
 
 | Selection | vs training mix: Δ [95% CI] | Holm p | A12 [BCa 95%] | vs 3× expert: Δ [95% CI] |
