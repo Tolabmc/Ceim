@@ -191,6 +191,16 @@ every seat. Against three experts the biggest change is the dealer seat for lexi
 relative to the expert). The largest remaining shortfall against PIMC is in seat 0, leading the first
 trick (about −0.3 against the mix and −0.55 against three experts), then the dealer seat against experts.
 
+### Example champions
+
+One champion per selection method from the improved setting, taken from the seed whose held-out
+score against the training mix (20,000 deals) is closest to that method's median:
+[tournament, seed 8](../figures/plateau/confirm/trees/tournament-seed8.txt) (8.267; median 8.267) and
+[lexicase, seed 25](../figures/plateau/confirm/trees/lexicase-seed25.txt) (8.253; median 8.252).
+Printed with `python3 analysis/print_tree.py <seed dir>/champion_exact.txt`. The tournament example is
+the smallest tournament champion (47 nodes); across the 30 seeds the two methods' champions are about
+the same size (median 84.5 nodes for tournament, 83 for lexicase).
+
 ## Reproduce
 
 ```sh

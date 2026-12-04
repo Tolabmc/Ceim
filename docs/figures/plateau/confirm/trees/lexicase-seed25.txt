@@ -1,0 +1,97 @@
+Lexicase (down-sampled, rate 0.1), improved setting, seed 25: held-out 8.253 vs training mix (arm median 8.252), 7.712 vs 3x expert
+91 nodes, depth 12. Features used (count): value (7), trick_no (6), would_win (6), unseen_trumps (4), position (4), is_trump (3), is_last (3), is_renege (3), max_opp_tricks (2), follows_led (1), my_tricks (1), num_legal (1)
+Plays the legal card with the highest score. [if] A [>] B [then] C [else] D.
+
+min
+├─ +
+│  ├─ +
+│  │  ├─ min
+│  │  │  ├─ +
+│  │  │  │  ├─ *
+│  │  │  │  │  ├─ trick_no
+│  │  │  │  │  └─ *
+│  │  │  │  │     ├─ trick_no
+│  │  │  │  │     └─ max
+│  │  │  │  │        ├─ *
+│  │  │  │  │        │  ├─ *
+│  │  │  │  │        │  │  ├─ value
+│  │  │  │  │        │  │  └─ -0.141
+│  │  │  │  │        │  └─ -
+│  │  │  │  │        │     ├─ is_trump
+│  │  │  │  │        │     └─ max_opp_tricks
+│  │  │  │  │        └─ max
+│  │  │  │  │           ├─ *
+│  │  │  │  │           │  ├─ trick_no
+│  │  │  │  │           │  └─ *
+│  │  │  │  │           │     ├─ value
+│  │  │  │  │           │     └─ unseen_trumps
+│  │  │  │  │           └─ follows_led
+│  │  │  │  └─ is_last
+│  │  │  └─ -
+│  │  │     ├─ would_win
+│  │  │     └─ max
+│  │  │        ├─ +
+│  │  │        │  ├─ *
+│  │  │        │  │  ├─ -
+│  │  │        │  │  │  ├─ *
+│  │  │        │  │  │  │  ├─ is_renege
+│  │  │        │  │  │  │  └─ 0.884
+│  │  │        │  │  │  └─ -0.185
+│  │  │        │  │  └─ max
+│  │  │        │  │     ├─ *
+│  │  │        │  │     │  ├─ is_renege
+│  │  │        │  │     │  └─ 0.884
+│  │  │        │  │     └─ *
+│  │  │        │  │        ├─ value
+│  │  │        │  │        └─ unseen_trumps
+│  │  │        │  └─ is_last
+│  │  │        └─ -
+│  │  │           ├─ would_win
+│  │  │           └─ -
+│  │  │              ├─ trick_no
+│  │  │              └─ max
+│  │  │                 ├─ *
+│  │  │                 │  ├─ is_trump
+│  │  │                 │  └─ position
+│  │  │                 └─ *
+│  │  │                    ├─ is_trump
+│  │  │                    └─ unseen_trumps
+│  │  └─ is_last
+│  └─ -
+│     ├─ would_win
+│     └─ max
+│        ├─ max
+│        │  ├─ max
+│        │  │  ├─ -
+│        │  │  │  ├─ would_win
+│        │  │  │  └─ max
+│        │  │  │     ├─ -0.889
+│        │  │  │     └─ *
+│        │  │  │        ├─ value
+│        │  │  │        └─ is_renege
+│        │  │  └─ position
+│        │  └─ *
+│        │     ├─ value
+│        │     └─ unseen_trumps
+│        └─ -
+│           ├─ would_win
+│           └─ -
+│              ├─ trick_no
+│              └─ max
+│                 ├─ *
+│                 │  ├─ my_tricks
+│                 │  └─ +
+│                 │     ├─ trick_no
+│                 │     └─ -
+│                 │        ├─ max_opp_tricks
+│                 │        └─ value
+│                 └─ *
+│                    ├─ value
+│                    └─ position
+└─ -
+   ├─ would_win
+   └─ *
+      ├─ num_legal
+      └─ position
+
+One line: (min (+ (+ (min (+ (* trick_no (* trick_no (max (* (* value -0.14106937) (- is_trump max_opp_tricks)) (max (* trick_no (* value unseen_trumps)) follows_led)))) is_last) (- would_win (max (+ (* (- (* is_renege 0.8836899) -0.18506455) (max (* is_renege 0.8836899) (* value unseen_trumps))) is_last) (- would_win (- trick_no (max (* is_trump position) (* is_trump unseen_trumps))))))) is_last) (- would_win (max (max (max (- would_win (max -0.8894088 (* value is_renege))) position) (* value unseen_trumps)) (- would_win (- trick_no (max (* my_tricks (+ trick_no (- max_opp_tricks value))) (* value position))))))) (- would_win (* num_legal position)))
