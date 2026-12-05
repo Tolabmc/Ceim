@@ -213,3 +213,66 @@ champion can be re-evaluated on the same 20,000 held-out deals.
 - *Selected:* Poli, Langdon & McPhee (2008), *A Field Guide to Genetic Programming*. Guidance on
   crossover versus mutation balance, size limits and bloat (rounds 2 and 4).
 - *Revisited:* Ginsberg (2001) and Long et al. (2010) when implementing the PIMC reference player.
+
+---
+
+## Entry 7: Pre-registration and the full 30-seed experimental run
+**2–3 December 2026**
+
+The pilot rounds tested many changes, so any one of them could look good by chance. Before the
+final experiment we **pre-registered** the analysis: the primary comparison, the test, the
+equivalence margin and the decision labels were fixed before any confirmatory data existed.
+
+- **Design:** 30 seeds per arm in two settings. *Original*: down-sampled tournament vs
+  down-sampled lexicase (10%). *Improved*: both with ratchet + fresh deals + p_crossover 0.5.
+  Seeds 0–9 reuse the identical pilot runs, and seeds 10–29 are new.
+- **Primary outcome:** Δ = tournament − lexicase in mean points per hand on the training mix,
+  rescored on 20,000 held-out deals.
+- **Analysis:** Welch 95% and 90% CIs, a studentised permutation test, Holm correction across the
+  two settings, TOST equivalence at ±0.05 points per hand, A12 with a BCa bootstrap CI, and
+  Brunner-Munzel and exact Mann-Whitney as robustness checks. Labels: better / worse /
+  equivalent / inconclusive.
+
+The run was interrupted partway through, so we added `run --resume` to finish only the missing
+seeds without repeating any.
+
+**Papers read**
+- *Selected:* Lakens (2017), "Equivalence Tests: A Practical Primer for t Tests, Correlations,
+  and Meta-Analyses", *Social Psychological and Personality Science* 8(4). TOST.
+- *Selected:* Holm (1979), "A Simple Sequentially Rejective Multiple Test Procedure",
+  *Scandinavian Journal of Statistics* 6(2).
+- *Selected:* Brunner & Munzel (2000), "The Nonparametric Behrens-Fisher Problem: Asymptotic
+  Theory and a Small-Sample Approximation", *Biometrical Journal* 42(1).
+- *Selected:* Efron (1987), "Better Bootstrap Confidence Intervals", *JASA* 82(397). BCa
+  intervals for A12.
+
+---
+
+## Entry 8: Results, per-seat analysis and evolved strategies
+**3–4 December 2026**
+
+**Confirmatory results (30 seeds each, training mix):**
+- *Original setting:* tournament 8.18 vs lexicase 8.13, Δ = +0.046 (95% CI 0.001 to 0.090),
+  permutation p = 0.046, Holm-adjusted p = 0.092. **Inconclusive**: a possible small edge for
+  tournament that does not survive correction.
+- *Improved setting:* tournament 8.25 vs lexicase 8.24, Δ = +0.007 (95% CI −0.021 to 0.036),
+  TOST p = 0.002. **Equivalent** within ±0.05 points per hand.
+
+Both improved arms beat the expert (7.86) by about 0.4 points per hand and close roughly 70% of
+the gap between the expert and PIMC (8.40). Once the training setup was fixed, the choice between
+tournament and lexicase stopped mattering. The setup itself (fresh deals, more mutation and the
+ratchet) mattered more than the selection method. Per seat, almost all of the gain over the expert comes
+from seats 0–2. From the dealer seat (3) the evolved players barely beat the expert (+0.00 to
++0.14), and even PIMC gains only +0.23 there, which suggests the dealer's play is close to
+solved by simple heuristics.
+We produced strip, forest and per-seat plots, plus a forest plot of the final run alone. We
+documented the results, figures and per-seed tables in the repository ahead of the code
+submission deadline on 4 December.
+
+**Evolved agents:** we printed the median-scoring champion of each method. The tournament
+champion (seed 8) has 47 nodes at depth 8. The lexicase champion (seed 25) has 91 nodes at depth
+12. Both lean on the same features: *would_win*, *position*, *trick_no* and *value*. The smaller
+tournament tree is the better candidate for a human-readable strategy.
+
+**Next steps:** write up the report in the IEEE template, and rebuild our presentation around
+the full results for demo day.
