@@ -276,3 +276,40 @@ tournament tree is the better candidate for a human-readable strategy.
 
 **Next steps:** write up the report in the IEEE template, and rebuild our presentation around
 the full results for demo day.
+
+---
+
+## Entry 9: Writing the report and preparing for demo day
+**7–11 December 2026**
+
+With the code submitted, we spent the week on the report and on preparing to present.
+
+**Report.** We began filling in the IEEE template with the structure we agreed early in the
+week:
+- *Introduction:* 45 as a GP problem, and our two goals (a player, and a readable strategy).
+- *Background:* tree GP, lexicase selection and its down-sampled and informed variants, and PIMC
+  as a benchmark for trick-taking games.
+- *Method:* the engine and ruleset, the card-scoring representation, case definitions, selection
+  methods, the fixed budget of hands and duplicate evaluation.
+- *Results:* the light run, the plateau investigation (reported as exploratory) and the 30-seed
+  run (reported as pre-registered and confirmatory), kept clearly apart.
+- *Discussion:* what equivalence between tournament and lexicase means here, why the training
+  setup mattered more than the selection method, and what the champion trees show.
+- *Limitations:* one training mix of opponents, a fixed feature set, and a PIMC reference that
+  knows which kind of player sits in each seat.
+
+Most of the time went into choosing the figures that carry the argument (the final-run forest
+plot, the every-seed strip plot, the per-seat plot and the pilot convergence curves), writing the
+method precisely enough for someone to reproduce it, and gathering our references into the
+bibliography. We split the sections between us and reviewed each other's drafts.
+
+**Demo day.** We rebuilt the presentation from our light-run version around the full results:
+- The story: research question, experiment design, the plateau, the fixes, and the final answer
+  (tournament and lexicase are equivalent once the training setup is fixed).
+- We cut the slides down to the key figures and moved the detail to backup slides.
+- We split the talk between us and rehearsed it until it fitted the time slot.
+- We practised walking through one champion tree on an example hand, to show how it picks a card.
+- We prepared answers to likely questions: why duplicate deals, why a budget of hands rather than
+  generations, what "equivalent" means statistically, and how far the agents are from PIMC.
+
+We presented on Friday 11 December.
